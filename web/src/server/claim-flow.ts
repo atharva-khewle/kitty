@@ -74,6 +74,11 @@ export async function runClaimFlow(store: Store, req: ClaimRequest, emit: (l: St
   const policy = club.policy_json;
   const live = chainLive();
 
+  // 0. refuse before anything is persisted: a paused club takes no claims, and a refusal should not leave a
+  //    "failed" row with no vendor in the public feed
+  const [claims, chain] = await Promise.all([store.listClaims(club.id), readClubChain(club, (policy.categories ?? []).map((c) => c.id))]);
+  if (isPaused(club, chain)) throw new HttpError(409, "This club is paused. Claims can't be filed right now.");
+
   // 1. persist the claim shell first so the feed shows "processing" immediately
   const row = await store.createClaim({
     club_id: club.id,
@@ -94,6 +99,9 @@ export async function runClaimFlow(store: Store, req: ClaimRequest, emit: (l: St
     chainQ = chainQ.then(() => store.addEvent({ club_id: club.id, claim_id: row.id, kind, data, tx_sig: tx ?? null }).catch(() => undefined));
   };
 
+  // where a failure happened, so the feed can say "failed on-chain" (with the error) instead of a bare "failed"
+  let stage: "pipeline" | "chain" = "pipeline";
+
   try {
     // 2. source
     let source: SourceInput;
@@ -113,11 +121,8 @@ export async function runClaimFlow(store: Store, req: ClaimRequest, emit: (l: St
     }
 
     // 3. policy snapshot (budgets from chain when readable, else derived from the store)
-    const [claims, chain] = await Promise.all([store.listClaims(club.id), readClubChain(club, (policy.categories ?? []).map((c) => c.id))]);
     const budgets = budgetViews(club, claims, chain);
     const spent = new Map(budgets.map((b) => [b.categoryId, b.spentMinor]));
-    const paused = isPaused(club, chain);
-    if (paused) throw new HttpError(409, "This club is paused. Claims can't be filed right now.");
 
     // 4. pipeline (deterministic checks; LLM only extracts)
     const result = await runClaimPipeline({
@@ -156,6 +161,7 @@ export async function runClaimFlow(store: Store, req: ClaimRequest, emit: (l: St
 
     if (live) {
       try {
+        stage = "chain";
         const relayed = await relayClaim({
           club,
           memberWallet: wallet,
@@ -168,6 +174,7 @@ export async function runClaimFlow(store: Store, req: ClaimRequest, emit: (l: St
           verdictHashHex: result.verdictHash,
           onPhase: (phase) => emit({ type: "chain", status: "running", simulated: false, phase }),
         });
+        stage = "pipeline"; // the chain accepted it; anything failing from here on is bookkeeping
         txSig = relayed.signature;
         const onchain = relayed.claim?.status ?? "Submitted";
         status = onchain === "Paid" ? "paid" : verdict.decision === "approve" ? "agent_approved" : "agent_flagged";
@@ -238,7 +245,7 @@ export async function runClaimFlow(store: Store, req: ClaimRequest, emit: (l: St
     await chainQ;
     const message = e instanceof Error ? e.message : String(e);
     await store.updateClaim(row.id, { status: "failed" }).catch(() => undefined);
-    await store.addEvent({ club_id: club.id, claim_id: row.id, kind: "error", data: { message: message.slice(0, 300) } }).catch(() => undefined);
+    await store.addEvent({ club_id: club.id, claim_id: row.id, kind: "error", data: { stage, message: message.slice(0, 300) } }).catch(() => undefined);
     throw e;
   }
 }

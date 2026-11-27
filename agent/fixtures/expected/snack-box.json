@@ -1,0 +1,30 @@
+{
+  "synthetic": true,
+  "expectation": "approve: arithmetic correct (580 + 29 = 609), valid GSTIN, about $6.88. Kept OUT of the demo reset so it can be filed live",
+  "extracted": {
+    "vendor": "Bangalore Bites Snacks & Juice",
+    "date": "2026-11-26",
+    "currency": "INR",
+    "total": 609,
+    "tax": 29,
+    "invoice_no": "BB-55208",
+    "line_items": [
+      {
+        "description": "Samosa Plate",
+        "qty": 6,
+        "amount": 180
+      },
+      {
+        "description": "Mango Lassi",
+        "qty": 4,
+        "amount": 280
+      },
+      {
+        "description": "Veg Puff",
+        "qty": 4,
+        "amount": 120
+      }
+    ],
+    "gstin": "29AAKCB1883L1Z3"
+  }
+}

@@ -16,6 +16,7 @@ import type {
   Role,
   TrustSummary,
 } from "@/lib/types";
+import { chainLive } from "./env";
 import type { Store } from "./store";
 import { readClaimChain, readClubChain, type ChainClubState } from "./solana";
 
@@ -174,6 +175,14 @@ export interface ViewerCtx {
   role: Role;
 }
 
+/** Why a claim has status "failed": the stage (the relayer's on-chain transaction or everything before it) and the error. */
+export function failureOf(row: ClaimRow, events: EventRow[]): PublicClaim["failure"] {
+  if (row.status !== "failed") return null;
+  const err = events.filter((e) => e.claim_id === row.id && e.kind === "error").sort((x, y) => y.id - x.id)[0];
+  const chain = err?.data.stage === "chain" || (!err && Boolean(row.verdict) && chainLive());
+  return { stage: chain ? "chain" : "pipeline", message: typeof err?.data.message === "string" ? err.data.message : "" };
+}
+
 export function toPublicClaim(
   row: ClaimRow,
   events: EventRow[],
@@ -184,6 +193,12 @@ export function toPublicClaim(
   const vendor = (row.extracted?.vendor as string | undefined) ?? row.verdict?.extracted?.vendor ?? null;
   const receiptDate = (row.extracted?.date as string | undefined) ?? row.verdict?.extracted?.date ?? null;
   const settled = row.status !== "processing" && row.status !== "failed";
+  const mine = events.filter((e) => e.claim_id === row.id);
+  // "simulated" only when the chain steps really were simulated: the chain is not configured, or the claim's own
+  // events say so. A claim the agent rejected as a duplicate before sending anything, or one whose transaction
+  // failed, is NOT simulated.
+  const simulated = settled && !row.tx_attest && !row.tx_pay && (!chainLive() || mine.some((e) => e.data.simulated === true));
+  const failure = failureOf(row, mine);
   const out: PublicClaim = {
     id: row.id,
     club_id: row.club_id,
@@ -204,7 +219,8 @@ export function toPublicClaim(
     tx_pay: row.tx_pay,
     created_at: row.created_at,
     approved_by: approvedBy ?? approvalsFromEvents(row.id, events),
-    simulated: settled && !row.tx_attest && !row.tx_pay,
+    simulated,
+    failure,
   };
   const staff = viewer.role === "admin" || viewer.role === "approver" || (viewer.wallet && viewer.wallet === row.member_wallet);
   if (staff) {
@@ -271,7 +287,10 @@ export function totalsOf(claims: ClaimRow[], events: EventRow[], chain: ChainClu
 }
 
 export async function buildClubDetail(store: Store, club: ClubRow, viewerWallet: string | null): Promise<ClubDetail> {
-  const [claims, events, members] = await Promise.all([store.listClaims(club.id), store.listEvents(club.id, 1000), store.listMembers(club.id)]);
+  const [allClaims, events, members] = await Promise.all([store.listClaims(club.id), store.listEvents(club.id, 1000), store.listMembers(club.id)]);
+  // A claim that failed before the agent produced a verdict (upload missing, unreadable file, ...) never became part
+  // of the club's record; only the member who filed it still sees it. Failures AFTER a verdict (e.g. on-chain) stay visible.
+  const claims = allClaims.filter((c) => !(c.status === "failed" && !c.verdict) || (viewerWallet !== null && c.member_wallet === viewerWallet));
   const chain = await readClubChain(club, (club.policy_json.categories ?? []).map((c) => c.id));
   const me = viewerWallet ? members.find((m) => m.wallet === viewerWallet) ?? null : null;
   const role = roleOf(club, viewerWallet, me);

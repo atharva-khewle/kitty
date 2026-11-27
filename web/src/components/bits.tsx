@@ -89,15 +89,17 @@ const STATUS: Record<ClaimStatus, { label: string; tone: Tone }> = {
   failed: { label: "Failed", tone: "neutral" },
 };
 
-export function statusLabel(c: Pick<PublicClaim, "status" | "approved_by">, threshold?: number): string {
+export function statusLabel(c: Pick<PublicClaim, "status" | "approved_by"> & { failure?: PublicClaim["failure"] }, threshold?: number): string {
+  if (c.status === "failed" && c.failure?.stage === "chain") return "Failed on-chain";
   if ((c.status === "agent_approved" || c.status === "agent_flagged") && threshold) {
     return `${STATUS[c.status].label} (${c.approved_by.length}/${threshold})`;
   }
   return STATUS[c.status].label;
 }
 
-export function StatusChip({ claim, threshold }: { claim: Pick<PublicClaim, "status" | "approved_by" | "simulated">; threshold?: number }) {
-  const s = STATUS[claim.status];
+export function StatusChip({ claim, threshold }: { claim: Pick<PublicClaim, "status" | "approved_by" | "simulated"> & { failure?: PublicClaim["failure"] }; threshold?: number }) {
+  // a transaction that failed on a live chain is an error, not "neutral"
+  const s = claim.status === "failed" && claim.failure?.stage === "chain" ? { label: "Failed on-chain", tone: "bad" as Tone } : STATUS[claim.status];
   return (
     <span className="inline-flex flex-wrap items-center gap-1">
       <Badge tone={s.tone}>{statusLabel(claim, threshold)}</Badge>

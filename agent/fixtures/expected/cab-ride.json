@@ -1,0 +1,25 @@
+{
+  "synthetic": true,
+  "expectation": "approve: arithmetic correct (1300 + 65 = 1365), valid GSTIN, about $15.42",
+  "extracted": {
+    "vendor": "Lalbagh Cab Services",
+    "date": "2026-11-23",
+    "currency": "INR",
+    "total": 1365,
+    "tax": 65,
+    "invoice_no": "LC-TRIP-558204",
+    "line_items": [
+      {
+        "description": "Airport drop (BLR)",
+        "qty": 1,
+        "amount": 1180
+      },
+      {
+        "description": "Toll + parking",
+        "qty": 1,
+        "amount": 120
+      }
+    ],
+    "gstin": "29AAGFK5120M1Z4"
+  }
+}

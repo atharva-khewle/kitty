@@ -11,7 +11,9 @@
     "codama": "node scripts/codama.mjs",
     "typecheck:scripts": "tsc --noEmit -p scripts",
     "seed:local": "tsx scripts/seed-localnet.ts",
-    "e2e:local": "tsx scripts/e2e-localnet.ts"
+    "e2e:local": "tsx scripts/e2e-localnet.ts",
+    "demo:reset": "tsx scripts/demo-reset.ts",
+    "demo:phone": "tsx scripts/demo-phone.ts"
   },
   "dependencies": {
     "@kitty/agent": "file:../agent",

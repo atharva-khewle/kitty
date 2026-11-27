@@ -1,4 +1,5 @@
 import { authenticate } from "@/server/auth";
+import { failureOf } from "@/server/club-view";
 import { chainLive } from "@/server/env";
 import { HttpError, json, route } from "@/server/http";
 import { getStore } from "@/server/store";
@@ -32,6 +33,7 @@ export const GET = route(async (req: Request) => {
         status: c.status,
         createdAt: c.created_at,
         txPay: c.tx_pay,
+        failure: failureOf(c, events),
         simulated: c.status === "paid" && !c.tx_pay,
       })),
       simulatedReceivedMinor: mine.filter((c) => c.status === "paid" && !c.tx_pay).reduce((a, c) => a + c.amount_minor, 0),

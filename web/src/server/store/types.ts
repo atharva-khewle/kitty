@@ -80,6 +80,25 @@ export interface Store {
   signedReceiptUrl(path: string, expiresInSecs: number): Promise<string | null>;
 }
 
+/** The e2e test creates clubs named "E2E <id>". They are real rows, but they never feature on the landing page or in public stats. */
+export function isTestClub(name: string): boolean {
+  return /^E2E[\s_-]/i.test(name);
+}
+
+/**
+ * The club the landing page features: NEXT_PUBLIC_FEATURED_CLUB (a club uuid, an on-chain club id, or a name prefix),
+ * else the demo club (name starts with "Dev3pack"), else the newest non-test club. `clubs` must be newest first.
+ */
+export function pickFeaturedClub(clubs: { id: string; name: string; onchain_id: number | null }[], pref: string | undefined = process.env.NEXT_PUBLIC_FEATURED_CLUB): string | null {
+  const real = clubs.filter((c) => !isTestClub(c.name));
+  const want = pref?.trim().toLowerCase();
+  if (want) {
+    const hit = real.find((c) => c.id.toLowerCase() === want || String(c.onchain_id) === want) ?? real.find((c) => c.name.toLowerCase().startsWith(want));
+    if (hit) return hit.id;
+  }
+  return (real.find((c) => /^dev3pack/i.test(c.name)) ?? real[0])?.id ?? null;
+}
+
 export function newInviteCode(): string {
   const alphabet = "abcdefghjkmnpqrstuvwxyz23456789";
   const bytes = crypto.getRandomValues(new Uint8Array(8));

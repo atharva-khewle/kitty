@@ -9,13 +9,12 @@
  *
  * Each run creates its OWN club ("E2E <run id>") so the seeded demo club stays untouched, and gives every
  * receipt a unique file name token (`~<run id><letter>`, mock extractor only) plus a few trailing bytes so
- * fingerprints and file hashes never collide with earlier runs. Previous E2E clubs are purged first.
+ * fingerprints and file hashes never collide with earlier runs. Previous E2E clubs are purged first, and after a fully
+ * green run this one is removed too (E2E_KEEP=1 keeps it). E2E clubs never feature on the landing page. It is safe to run
+ * right after `npm run demo:reset`: receipt images are mirrored, so they do not look like duplicates of the demo claims.
  * Nothing leaves this machine.
  */
 import { createHash, randomBytes } from "node:crypto";
-import fs from "node:fs";
-import path from "node:path";
-import { createClient } from "@supabase/supabase-js";
 import { address, type Address } from "@solana/kit";
 import { canonicalJson as agentCanonical } from "@kitty/agent/canonical";
 import { explorerTx } from "@/lib/explorer";
@@ -42,11 +41,10 @@ import {
   findMemberPda,
   popcount,
 } from "@/lib/kitty-program";
-import type { ClubDetail, PublicClaim } from "@/lib/types";
+import type { PublicClaim } from "@/lib/types";
+import { BASE, clubDetail, fixtureBytes, http, loadActors, mirrored, pubs, sha256, signers, submitClaim, withNoise } from "./lib/api";
 import {
-  REPO_ROOT,
   assertLocalRpc,
-  authHeaders,
   createAtaIdempotentInstruction,
   createRpc,
   fmtUsdc,
@@ -54,7 +52,6 @@ import {
   mintToInstruction,
   programIdFromIdl,
   rpcUrl,
-  secretKeyOf,
   sendInstructions,
   signerFor,
   sleep,
@@ -62,12 +59,11 @@ import {
   tokenBalance,
   usdc,
   waitForRpc,
+  type Role,
 } from "./lib/local";
 
 loadEnvLocal();
-const BASE = (process.env.E2E_BASE_URL ?? "http://localhost:3000").replace(/\/$/, "");
 const runId = randomBytes(3).toString("hex"); // 6 hex chars, used in file names and the club name
-const FIXTURES = path.join(REPO_ROOT, "agent", "fixtures");
 
 // ───────────────────────────── tiny test harness ─────────────────────────────
 
@@ -78,6 +74,7 @@ interface Row {
   detail: string;
 }
 const rows: Row[] = [];
+let cleanup: (() => Promise<void>) | null = null;
 const state: Record<string, unknown> = {};
 
 async function check(id: string, name: string, fn: () => Promise<string | void>): Promise<boolean> {
@@ -105,79 +102,29 @@ function need<T>(key: string): T {
   return v;
 }
 
-// ───────────────────────────── HTTP as a signed-in wallet ─────────────────────────────
+// ───────────────────────────── receipts (per run) ─────────────────────────────
 
-type Who = "admin" | "approver1" | "approver2" | "member1" | "member2";
-const pubs = {} as Record<Who | "agent" | "sponsor", Address>;
-const signers = {} as Record<Who | "agent" | "sponsor", Awaited<ReturnType<typeof signerFor>>>;
-
-async function http(method: "GET" | "POST", url: string, who: Who | null, body?: unknown, extra: Record<string, string> = {}) {
-  const raw = body === undefined ? "" : JSON.stringify(body);
-  const headers: Record<string, string> = { ...extra };
-  if (body !== undefined) headers["content-type"] = "application/json";
-  if (who) Object.assign(headers, await authHeaders(secretKeyOf(who), pubs[who], raw));
-  const res = await fetch(`${BASE}${url}`, { method, headers, body: body === undefined ? undefined : raw });
-  const text = await res.text();
-  let json: unknown = null;
-  try {
-    json = text ? JSON.parse(text) : null;
-  } catch {
-    /* not json (ndjson) */
-  }
-  return { status: res.status, json: json as Record<string, any> | null, text }; // eslint-disable-line @typescript-eslint/no-explicit-any
-}
-
-// ───────────────────────────── receipts ─────────────────────────────
-
-const fixture = (name: string) => new Uint8Array(fs.readFileSync(path.join(FIXTURES, name)));
-const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
-/** the fixture plus a few trailing bytes after the JPEG end marker: decodes identically, hashes differently */
-const uniq = (b: Uint8Array) => Uint8Array.from([...b, ...randomBytes(12)]);
+type Who = Role;
 
 interface Receipt {
   bytes: Uint8Array;
   filename: string;
 }
-const receipt = (base: string, fixtureFile: string, letter: string, opts: { noise?: boolean } = {}): Receipt => {
-  const raw = fixture(fixtureFile);
-  return { bytes: opts.noise === false ? raw : uniq(raw), filename: `${base}~${runId}${letter}.jpg` };
+/**
+ * A fixture made unique for this run: `~<run id><letter>` in the file name (new invoice number => new fingerprint),
+ * trailing bytes (new file hash) and, by default, a mirrored picture (new perceptual hash, so the seeded demo
+ * club's claims of the same fixtures never make a clean e2e receipt look like a re-photographed duplicate).
+ * The AI-forgery fixtures keep their original pixels and markers (re-encoding would strip the C2PA data).
+ */
+const receipt = async (base: string, fixtureFile: string, letter: string, opts: { noise?: boolean; mirror?: boolean } = {}): Promise<Receipt> => {
+  let bytes: Uint8Array = fixtureBytes(fixtureFile);
+  if (opts.mirror !== false) bytes = await mirrored(bytes);
+  return { bytes: opts.noise === false ? bytes : withNoise(bytes), filename: `${base}~${runId}${letter}.jpg` };
 };
 
-let supa: ReturnType<typeof createClient>;
+const fileClaim = (clubDbId: string, who: Who, r: Receipt, amountUsdc: number, categoryId: number, note: string, stream = false) =>
+  submitClaim({ clubDbId, who, bytes: r.bytes, filename: r.filename, amountUsdc, categoryId, note: `e2e:${runId} ${note}`, stream });
 
-async function upload(clubDbId: string, who: Who, r: Receipt): Promise<string> {
-  const t = await http("POST", "/api/upload-url", who, { clubId: clubDbId, contentType: "image/jpeg" });
-  assert(t.status === 200 && t.json, `upload-url -> ${t.status} ${t.text.slice(0, 200)}`);
-  const { path: p, token, mode } = t.json as { path: string; token?: string; mode: string };
-  eq(mode, "signed", "upload mode");
-  const up = await supa.storage.from("receipts").uploadToSignedUrl(p, token!, new Blob([r.bytes as BlobPart], { type: "image/jpeg" }), { contentType: "image/jpeg" });
-  assert(!up.error, `storage upload failed: ${up.error?.message}`);
-  return p;
-}
-
-interface ClaimResp {
-  status: number;
-  result?: Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
-  error?: string;
-  lines?: Record<string, any>[]; // eslint-disable-line @typescript-eslint/no-explicit-any
-}
-
-async function fileClaim(clubDbId: string, who: Who, r: Receipt, amountUsdc: number, categoryId: number, note: string, stream = false): Promise<ClaimResp> {
-  const p = await upload(clubDbId, who, r);
-  const body = { clubId: clubDbId, amountMinor: Number(usdc(amountUsdc)), categoryId, note: `e2e:${runId} ${note}`, source: { type: "photo", path: p, filename: r.filename, mimeType: "image/jpeg" } };
-  const res = await http("POST", "/api/claims", who, body, stream ? { accept: "application/x-ndjson" } : {});
-  if (!stream) return res.status === 200 ? { status: 200, result: res.json ?? undefined } : { status: res.status, error: (res.json?.error as string) ?? res.text.slice(0, 300) };
-  const lines = res.text.split("\n").filter(Boolean).map((l) => JSON.parse(l) as Record<string, any>); // eslint-disable-line @typescript-eslint/no-explicit-any
-  const result = lines.find((l) => l.type === "result")?.result;
-  const err = lines.find((l) => l.type === "error")?.message as string | undefined;
-  return { status: res.status, result, error: err, lines };
-}
-
-async function clubDetail(clubDbId: string, who: Who = "admin"): Promise<ClubDetail> {
-  const r = await http("GET", `/api/clubs/${clubDbId}`, who);
-  assert(r.status === 200 && r.json, `GET club -> ${r.status}`);
-  return r.json as unknown as ClubDetail;
-}
 async function claimRow(clubDbId: string, claimId: string): Promise<PublicClaim> {
   const d = await clubDetail(clubDbId);
   const c = d.claims.find((x) => x.id === claimId);
@@ -192,10 +139,7 @@ async function main() {
   const programId = programIdFromIdl();
   const rpc = createRpc(rpcUrl());
   await waitForRpc(rpc);
-  for (const r of ["admin", "approver1", "approver2", "agent", "sponsor", "member1", "member2"] as const) {
-    signers[r] = await signerFor(r);
-    pubs[r] = signers[r].address;
-  }
+  await loadActors();
   console.log(`Kitty e2e on localnet   run ${runId}   app ${BASE}   rpc ${rpcUrl()}\n`);
 
   // ── 0. preflight ─────────────────────────────────────────────────────────
@@ -212,12 +156,17 @@ async function main() {
     assert(cfg.supabase?.url && cfg.supabase?.anonKey, "no Supabase config");
     assert(cfg.agent === "mock", "the e2e relies on the labelled MOCK extractor (fixture file names drive the extraction). Restart `npm run dev` without ANTHROPIC_API_KEY / FIRECRAWL_API_KEY for this run.");
     mint = address(cfg.usdcMint);
-    supa = createClient(cfg.supabase.url, cfg.supabase.anonKey, { auth: { persistSession: false } });
     return `extractor: ${cfg.agent}, mint ${mint.slice(0, 6)}…`;
   });
   if (!mint) return finish(); // nothing else can run
 
   const db = (await import("@/server/supabase")).getServiceClient();
+  // after a fully green run the E2E club is removed from Supabase again (the chain keeps its accounts), so a demo
+  // that follows is not cluttered by it. E2E_KEEP=1 keeps it for inspection; a failing run always keeps it.
+  cleanup = async () => {
+    await db.from("clubs").delete().like("name", "E2E %");
+    await db.from("claims").update({ phash: null }).like("note", "e2e:%");
+  };
 
   // purge earlier E2E clubs (cascade deletes their claims/members/events) so duplicate / split-purchase checks start clean
   const purged = await db.from("clubs").delete().like("name", "E2E %").select("id");
@@ -303,7 +252,7 @@ async function main() {
 
   try {
     // ── (a) small clean receipt: one tx [submit_claim + agent_attest], auto-paid ────────────────
-    const A = receipt("cafe-bill", "cafe-bill.jpg", "a");
+    const A = await receipt("cafe-bill", "cafe-bill.jpg", "a");
     await check("a", "small valid receipt (4.00 USDC) -> ONE tx [submit_claim + agent_attest] -> Paid, member1 USDC up", async () => {
       const before = await bal("member1");
       const r = await fileClaim(dbId, "member1", A, 4, 0, "team chai run", true);
@@ -338,7 +287,7 @@ async function main() {
     });
 
     // ── (b) larger claim: pending -> approver1 -> approver2 -> Paid ───────────────────────────
-    const B = receipt("pizza-order", "pizza-order.jpg", "b");
+    const B = await receipt("pizza-order", "pizza-order.jpg", "b");
     await check("b", "120 USDC Venue claim -> pending; approver1 then approver2 sign approve_claim -> Paid on the 2nd", async () => {
       const before = await bal("member1");
       const vaultBefore = await tokenAccountBalance(rpc, vault);
@@ -376,7 +325,7 @@ async function main() {
     });
 
     // ── (c) self-approval ────────────────────────────────────────────────────────────────────
-    const C = receipt("bar-bill", "bar-bill.jpg", "c");
+    const C = await receipt("bar-bill", "bar-bill.jpg", "c");
     await check("c", "an approver approving their OWN claim -> SelfApproval (program error 6016) and the API refuses too", async () => {
       const r = await fileClaim(dbId, "approver1", C, 18, 0, "approver1 files for themselves");
       assert(r.result, `claim failed: HTTP ${r.status} ${r.error ?? ""}`);
@@ -432,8 +381,8 @@ async function main() {
     });
 
     // ── (e) AI-forged receipts ───────────────────────────────────────────────────────────────
-    const E1 = receipt("cafe-bill-synthetic-c2pa-ai", "cafe-bill-synthetic-c2pa-ai.jpg", "e");
-    const E2 = receipt("cafe-bill-c2pa-signed-synthetic", "cafe-bill-c2pa-signed-synthetic.jpg", "f", { noise: false });
+    const E1 = await receipt("cafe-bill-synthetic-c2pa-ai", "cafe-bill-synthetic-c2pa-ai.jpg", "e", { mirror: false });
+    const E2 = await receipt("cafe-bill-c2pa-signed-synthetic", "cafe-bill-c2pa-signed-synthetic.jpg", "f", { noise: false, mirror: false });
     for (const [id, label, rec] of [["e1", "unsigned C2PA-like AI marker", E1], ["e2", "validly signed C2PA 'AI generated' manifest", E2]] as const) {
       await check(id, `AI-forged receipt (${label}) -> flagged AI_GENERATED_IMAGE, not auto-paid`, async () => {
         const before = await bal("member1");
@@ -460,7 +409,7 @@ async function main() {
         const d = await clubDetail(dbId);
         eq(d.club.paused, true, "club.paused via API");
         const before = await bal("member1");
-        const r = await fileClaim(dbId, "member1", receipt("cafe-bill", "cafe-bill.jpg", "g"), 4, 0, "while paused");
+        const r = await fileClaim(dbId, "member1", await receipt("cafe-bill", "cafe-bill.jpg", "g"), 4, 0, "while paused");
         eq(r.status, 409, `HTTP status (${r.error ?? ""})`);
         assert(/paused/i.test(r.error ?? ""), `error text: ${r.error}`);
         eq(await bal("member1"), before, "member1 balance unchanged");
@@ -508,7 +457,7 @@ async function main() {
     });
 
     // ── (h) rejection ────────────────────────────────────────────────────────────────────────
-    const H = receipt("bar-bill", "bar-bill.jpg", "h");
+    const H = await receipt("bar-bill", "bar-bill.jpg", "h");
     await check("h", "approver rejects a flagged claim (reject_claim) -> Rejected, no payout, the receipt stays burned (re-filing is a duplicate)", async () => {
       const before = await bal("member1");
       const r = await fileClaim(dbId, "member1", H, 18, 0, "alcohol receipt");
@@ -529,6 +478,30 @@ async function main() {
       eq(again.result.outcome, "rejected_duplicate", "re-filing a rejected receipt");
       verified.push({ label: "h", claimId: res.claimId, pda, bytes: H.bytes });
       return `reasons ${(res.reasons ?? []).map((x: any) => x.code).filter((c: string) => c !== "MOCK_EXTRACTOR").join(",")}`; // eslint-disable-line @typescript-eslint/no-explicit-any
+    });
+
+    // ── (k) a claim whose on-chain step fails is "failed on-chain" with the error, never "simulated" ──────
+    await check("k", "on-chain step fails (member exists in the app but not on chain) -> status failed, failure.stage=chain with the error, NOT simulated; refusals leave no row", async () => {
+      // member2 is active in Supabase but was never added on chain, so submit_claim cannot be built for them
+      const ins = await db.from("members").upsert({ club_id: dbId, wallet: pubs.member2, payout: pubs.member2, display_name: "E2E ghost member", status: "active" }, { onConflict: "club_id,wallet" });
+      assert(!ins.error, `could not insert the ghost member: ${ins.error?.message}`);
+      const before = await bal("member2");
+      const r = await fileClaim(dbId, "member2", await receipt("cafe-bill", "cafe-bill.jpg", "k"), 4, 0, "ghost member");
+      assert(r.status >= 400 && /not registered/i.test(r.error ?? ""), `expected an on-chain failure message, got HTTP ${r.status} ${r.error ?? JSON.stringify(r.result)}`);
+      eq(await bal("member2"), before, "member2 balance unchanged");
+      const d = await clubDetail(dbId);
+      const failed = d.claims.filter((c) => c.status === "failed");
+      eq(failed.length, 1, "failed claims visible in the public feed (the paused refusal in f1 must not have left a row)");
+      const c = failed[0];
+      eq(c.failure?.stage, "chain", "failure.stage");
+      assert(/not registered/i.test(c.failure?.message ?? ""), `failure.message: ${c.failure?.message}`);
+      eq(c.simulated, false, "simulated flag on a failed on-chain claim");
+      assert(c.verdict && c.verdict_hash, "the verdict is kept for the record");
+      assert(!c.tx_attest && !c.tx_pay, "no transaction is recorded");
+      const stats = (await http("GET", "/api/stats", null)).json as { claims: number } | null;
+      assert(stats !== null, "/api/stats");
+      await db.from("members").delete().eq("club_id", dbId).eq("wallet", pubs.member2); // back to the e2e club's two real members
+      return `failure: ${(c.failure?.message ?? "").slice(0, 70)}`;
     });
 
     // ── (j) admin builders that the claim flow does not touch ────────────────────────────────
@@ -564,7 +537,7 @@ async function main() {
       const paid = m.claims.filter((c) => c.status === "paid");
       assert(paid.length >= 2 && paid.every((c) => c.txPay && !c.simulated), `paid claims: ${JSON.stringify(paid)}`);
       const stats = await http("GET", "/api/stats", null);
-      assert(stats.status === 200 && stats.json && stats.json.paidMinor >= Number(usdc(124)), `/api/stats -> ${stats.status} ${stats.text.slice(0, 120)}`);
+      assert(stats.status === 200 && stats.json && typeof stats.json.paidMinor === "number", `/api/stats -> ${stats.status} ${stats.text.slice(0, 120)}`);
       const dw = await http("GET", "/api/dev-wallets", null);
       assert(dw.status === 200 && Array.isArray(dw.json?.wallets) && dw.json.wallets.length >= 7, `/api/dev-wallets -> ${dw.status}`);
       return `${paid.length} paid claims with tx links, ${dw.json!.wallets.length} dev wallets`;
@@ -605,7 +578,7 @@ async function main() {
   }
 
   // ── read-only: the seeded demo club ──────────────────────────────────────
-  await check("x", "seeded demo club is readable and consistent (API vs chain)", async () => {
+  await check("x", "seeded demo club is readable and consistent, and is the FEATURED club (the E2E club is excluded from /api/stats)", async () => {
     const { data } = await db.from("clubs").select("id,onchain_id,pda").like("name", "Dev3pack%").limit(1);
     const row = data?.[0] as { id: string; onchain_id: number; pda: string } | undefined;
     assert(row, "demo club not found in Supabase: run `npm run seed:local`");
@@ -616,25 +589,33 @@ async function main() {
     eq(d.club.policy.threshold, 2, "threshold");
     eq(d.budgets.length, 4, "budgets");
     eq(d.members.active, 2, "active members");
+    const stats = (await http("GET", "/api/stats", null)).json as { featuredClubId: string | null; clubs: number } | null;
+    eq(stats?.featuredClubId, row.id, "featured club id (must be the demo club, not E2E)");
+    const total = (await db.from("clubs").select("id", { count: "exact", head: true })).count ?? 0;
+    assert((stats?.clubs ?? 0) < total || !(await db.from("clubs").select("id").like("name", "E2E %").limit(1)).data?.length, "stats.clubs still counts the E2E club");
     return `vault ${fmtUsdc(d.totals.vaultMinor)} USDC, ${d.budgets.map((b) => b.name).join("/")}`;
   });
 
   await sleep(0);
-  finish();
+  await finish();
 }
 
-function finish() {
+async function finish() {
   const w = Math.max(...rows.map((r) => r.name.length), 10);
   console.log("\n" + "ID".padEnd(4) + "Result  " + "Check");
   console.log("-".repeat(Math.min(w + 14, 130)));
   for (const r of rows) console.log(`${r.id.padEnd(4)}${(r.ok ? "PASS" : "FAIL").padEnd(8)}${r.name}${r.ok ? "" : `\n${" ".repeat(12)}-> ${r.detail}`}`);
   const failed = rows.filter((r) => !r.ok).length;
   console.log(`\n${rows.length - failed}/${rows.length} passed${failed ? `, ${failed} FAILED` : ""}`);
+  if (cleanup && !failed && !process.env.E2E_KEEP) {
+    await cleanup().catch(() => undefined);
+    console.log("E2E club removed from Supabase (E2E_KEEP=1 keeps it).");
+  }
   process.exit(failed ? 1 : 0);
 }
 
 main().catch((e) => {
   console.error(`e2e crashed: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`);
   rows.push({ id: "!", name: "e2e harness", ok: false, detail: e instanceof Error ? e.message : String(e) });
-  finish();
+  void finish();
 });

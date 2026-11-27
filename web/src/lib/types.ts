@@ -157,6 +157,8 @@ export interface PublicClaim {
   approved_by: string[];
   /** true when no on-chain transaction backs this claim (chain steps were simulated) */
   simulated: boolean;
+  /** set when status is "failed": where it failed ("chain" = the relayer's on-chain transaction) and why */
+  failure: { stage: "pipeline" | "chain"; message: string } | null;
   /** only present for the claim's member, the club admin and approvers (authenticated) */
   staff?: {
     member_wallet: string;
@@ -307,6 +309,7 @@ export interface MeMembership {
     createdAt: string;
     txPay: string | null;
     simulated: boolean;
+    failure: PublicClaim["failure"];
   }[];
   /** sum of simulated payouts to this payout address (only meaningful when the chain is not live) */
   simulatedReceivedMinor: number;

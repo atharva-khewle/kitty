@@ -2,6 +2,7 @@
  * Generates the SYNTHETIC receipt fixtures with sharp (SVG -> JPEG).
  *   npm run fixtures            # dates are "today minus N days"
  *   npm run fixtures -- 2026-11-28   # pretend today is this date
+ *   npm run fixtures -- --only=print-shop,cab-ride   # render just these specs (leaves every other file untouched)
  * Writes fixtures/*.jpg, fixtures/expected/*.json (the expected extraction, used
  * as the mock-mode answer) and fixtures/manifest.json. Everything is invented.
  */
@@ -11,10 +12,15 @@ import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { sha256Hex } from '../src/hashing';
 import { fixtureReceipt, isoDateDaysAgo, FIXTURE_SPECS, type FixtureSpec } from '../src/mockData';
+import { frameReceipt } from '../src/testing/photoFrame';
 import { injectSyntheticC2pa } from '../src/testing/syntheticC2pa';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures');
-const today = process.argv[2] ? new Date(`${process.argv[2]}T12:00:00Z`) : new Date();
+const args = process.argv.slice(2);
+const dateArg = args.find((a) => !a.startsWith('--'));
+const only = args.find((a) => a.startsWith('--only='))?.slice('--only='.length).split(',').filter(Boolean);
+const selected = (id: string): boolean => !only || only.includes(id);
+const today = dateArg ? new Date(`${dateArg}T12:00:00Z`) : new Date();
 if (Number.isNaN(today.getTime())) throw new Error('pass today as YYYY-MM-DD');
 
 const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -105,31 +111,41 @@ ${rows.join('\n')}
 </svg>`;
 }
 
+/** SVG -> JPEG, then (for specs that define one) the desk framing. */
+async function renderJpeg(spec: FixtureSpec): Promise<Buffer> {
+  const jpg = await sharp(Buffer.from(renderSvg(spec))).jpeg({ quality: 90 }).toBuffer();
+  return spec.photo ? frameReceipt(jpg, spec.photo) : jpg;
+}
+
 mkdirSync(join(root, 'expected'), { recursive: true });
 const manifestPath = join(root, 'manifest.json');
 // Keep entries owned by other scripts (e.g. the signed C2PA fixture from make-c2pa-fixture.ts).
 const previous = existsSync(manifestPath) ? (JSON.parse(readFileSync(manifestPath, 'utf8')) as { files?: Record<string, unknown> }) : {};
 const manifest: Record<string, unknown> = { generatedFor: today.toISOString().slice(0, 10), synthetic: true, files: { ...(previous.files ?? {}) } as Record<string, unknown> };
 
-for (const spec of FIXTURE_SPECS) {
-  const jpg = await sharp(Buffer.from(renderSvg(spec))).jpeg({ quality: 90 }).toBuffer();
+for (const spec of FIXTURE_SPECS.filter((s) => selected(s.id))) {
+  const jpg = await renderJpeg(spec);
   writeFileSync(join(root, spec.filename), jpg);
   writeFileSync(join(root, 'expected', `${spec.id}.json`), JSON.stringify({ synthetic: true, expectation: spec.expectation, extracted: fixtureReceipt(spec, today) }, null, 2) + '\n');
   (manifest['files'] as Record<string, unknown>)[spec.filename] = { sha256: sha256Hex(jpg), bytes: jpg.length, expectation: spec.expectation };
   console.log(`wrote fixtures/${spec.filename} (${jpg.length} bytes)`);
 }
 
-// A copy of the café bill carrying a SYNTHETIC C2PA-like AI marker (unsigned, not a real manifest).
-const cafe = FIXTURE_SPECS.find((s) => s.id === 'cafe-bill')!;
-const cafeJpg = await sharp(Buffer.from(renderSvg(cafe))).jpeg({ quality: 90 }).toBuffer();
-const flagged = injectSyntheticC2pa(cafeJpg, { generator: 'SYNTHETIC-TEST ChatGPT-style image generator', aiGenerated: true });
-writeFileSync(join(root, 'cafe-bill-synthetic-c2pa-ai.jpg'), flagged);
-(manifest['files'] as Record<string, unknown>)['cafe-bill-synthetic-c2pa-ai.jpg'] = {
-  sha256: sha256Hex(flagged),
-  bytes: flagged.length,
-  expectation: 'flag: AI_GENERATED_IMAGE (synthetic unsigned C2PA-like marker; manifest detected, signature not validated)',
-};
-console.log('wrote fixtures/cafe-bill-synthetic-c2pa-ai.jpg');
+// Copies of a receipt carrying a SYNTHETIC C2PA-like AI marker (unsigned, not a real manifest).
+for (const id of ['cafe-bill', 'dinner-bill'] as const) {
+  if (!selected(id)) continue;
+  const spec = FIXTURE_SPECS.find((s) => s.id === id)!;
+  const jpg = await renderJpeg(spec);
+  const flagged = injectSyntheticC2pa(jpg, { generator: 'SYNTHETIC-TEST ChatGPT-style image generator', aiGenerated: true });
+  const name = `${id}-synthetic-c2pa-ai.jpg`;
+  writeFileSync(join(root, name), flagged);
+  (manifest['files'] as Record<string, unknown>)[name] = {
+    sha256: sha256Hex(flagged),
+    bytes: flagged.length,
+    expectation: 'flag: AI_GENERATED_IMAGE (synthetic unsigned C2PA-like marker; manifest detected, signature not validated)',
+  };
+  console.log(`wrote fixtures/${name}`);
+}
 
 writeFileSync(join(root, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
 console.log('wrote fixtures/manifest.json');

@@ -1,0 +1,25 @@
+{
+  "synthetic": true,
+  "expectation": "approve: arithmetic correct (9900 + 1782 = 11682), valid GSTIN, about $132; a 120 USDC claim is above the auto-pay limit so it waits for approvers",
+  "extracted": {
+    "vendor": "Brew & Build Co-working Loft",
+    "date": "2026-11-21",
+    "currency": "INR",
+    "total": 11682,
+    "tax": 1782,
+    "invoice_no": "BB-INV-2026-0192",
+    "line_items": [
+      {
+        "description": "Event hall hire (4 hrs)",
+        "qty": 1,
+        "amount": 8420
+      },
+      {
+        "description": "Projector + mics",
+        "qty": 1,
+        "amount": 1480
+      }
+    ],
+    "gstin": "29AAHCB7731Q1ZX"
+  }
+}

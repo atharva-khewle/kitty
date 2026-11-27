@@ -100,6 +100,14 @@ export function ClaimCard({ claim, categoryName, threshold, viewer, busy, onDeci
         </div>
       </div>
 
+      {claim.status === "failed" && claim.failure ? (
+        <Notice tone="bad" className="mt-3">
+          <strong>{claim.failure.stage === "chain" ? "The on-chain transaction failed." : "This claim could not be processed."}</strong>
+          {claim.failure.message ? <span className="mt-0.5 block break-words text-xs text-muted">{claim.failure.message}</span> : null}
+          <span className="mt-0.5 block text-xs text-muted">Nothing was paid. The receipt can be filed again.</span>
+        </Notice>
+      ) : null}
+
       {reasons.length ? (
         <div className="mt-3 flex items-start gap-2 rounded-xl bg-card2 px-3 py-2">
           <Bot className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />

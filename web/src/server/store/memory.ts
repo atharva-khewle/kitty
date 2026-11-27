@@ -8,7 +8,9 @@ import { canonicalJson, sha256Hex } from "@/lib/canonical";
 import { signedReceiptQuery } from "../signing";
 import {
   hexHamming,
+  isTestClub,
   newInviteCode,
+  pickFeaturedClub,
   type DuplicateStore,
   type NewClaim,
   type NewClub,
@@ -554,15 +556,17 @@ export function createMemoryStore(): Store {
 
     async stats(): Promise<Stats> {
       const m = await ready();
-      const claims = [...m.claims.values()];
+      const clubs = [...m.clubs.values()].filter((c) => !isTestClub(c.name));
+      const open = new Set(clubs.map((c) => c.id));
+      const claims = [...m.claims.values()].filter((c) => open.has(c.club_id));
       const paid = claims.filter((c) => c.status === "paid");
       return {
-        clubs: m.clubs.size,
+        clubs: clubs.length,
         claims: claims.length,
         paidMinor: paid.reduce((a, c) => a + c.amount_minor, 0),
         paidCount: paid.length,
         flaggedCount: claims.filter((c) => c.decision === "flag").length,
-        featuredClubId: m.clubs.has(DEMO_CLUB_ID) ? DEMO_CLUB_ID : ([...m.clubs.keys()][0] ?? null),
+        featuredClubId: (process.env.NEXT_PUBLIC_FEATURED_CLUB ? pickFeaturedClub(clubs) : null) ?? (m.clubs.has(DEMO_CLUB_ID) ? DEMO_CLUB_ID : pickFeaturedClub(clubs)),
       };
     },
 

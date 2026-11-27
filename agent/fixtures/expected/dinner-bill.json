@@ -1,0 +1,30 @@
+{
+  "synthetic": true,
+  "expectation": "approve when clean (2700 + 135 = 2835); the demo files dinner-bill-synthetic-c2pa-ai.jpg, a copy carrying a synthetic AI marker, which is flagged AI_GENERATED_IMAGE",
+  "extracted": {
+    "vendor": "Spice Route Family Restaurant",
+    "date": "2026-11-24",
+    "currency": "INR",
+    "total": 2835,
+    "tax": 135,
+    "invoice_no": "SR-90417",
+    "line_items": [
+      {
+        "description": "Veg Biryani",
+        "qty": 6,
+        "amount": 1320
+      },
+      {
+        "description": "Paneer Butter Masala",
+        "qty": 3,
+        "amount": 840
+      },
+      {
+        "description": "Butter Naan",
+        "qty": 12,
+        "amount": 540
+      }
+    ],
+    "gstin": "29AAJFS2208R1ZK"
+  }
+}

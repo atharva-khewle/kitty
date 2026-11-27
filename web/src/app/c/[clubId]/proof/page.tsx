@@ -33,7 +33,9 @@ async function verifyClaim(c: PublicClaim, rpcUrl: string): Promise<VerifyResult
   if (!c.claim_pda) {
     return {
       state: "offchain",
-      message: "Hash recomputed and it matches the stored hash. This claim has no on-chain account (it was simulated), so there is nothing on-chain to compare against.",
+      message: c.simulated
+        ? "Hash recomputed and it matches the stored hash. This claim has no on-chain account (it was simulated), so there is nothing on-chain to compare against."
+        : "Hash recomputed and it matches the stored hash. This claim never reached the chain (the agent rejected it as a duplicate, or its transaction failed), so there is no on-chain account to compare against.",
       local,
     };
   }
@@ -49,7 +51,7 @@ async function verifyClaim(c: PublicClaim, rpcUrl: string): Promise<VerifyResult
 }
 
 const VERIFY_TONE = { ok: "ok", bad: "bad", offchain: "warn", unreachable: "warn", none: "neutral" } as const;
-const VERIFY_LABEL = { ok: "Verified on-chain", bad: "Mismatch", offchain: "Matches stored hash (simulated)", unreachable: "Chain unreachable", none: "No verdict" } as const;
+const VERIFY_LABEL = { ok: "Verified on-chain", bad: "Mismatch", offchain: "Matches stored hash (not on-chain)", unreachable: "Chain unreachable", none: "No verdict" } as const;
 
 export default function ProofPage({ params }: { params: Promise<{ clubId: string }> }) {
   const { clubId } = use(params);
@@ -167,6 +169,12 @@ export default function ProofPage({ params }: { params: Promise<{ clubId: string
                       <p className="text-sm text-muted">
                         {cats.get(c.category_id) ?? `Category ${c.category_id}`} · receipt dated {c.receipt_date ?? "unknown"} · filed {new Date(c.created_at).toLocaleDateString()}
                       </p>
+                      {c.status === "failed" && c.failure?.message ? (
+                        <p className="mt-1 break-words text-sm text-bad">
+                          {c.failure.stage === "chain" ? "On-chain step failed: " : ""}
+                          {c.failure.message}
+                        </p>
+                      ) : null}
                     </div>
                     <div className="text-xl font-semibold tabular-nums">{formatUsdc(c.amount_minor)} USDC</div>
                   </div>
@@ -179,7 +187,16 @@ export default function ProofPage({ params }: { params: Promise<{ clubId: string
                       <span className="text-muted">Verdict hash</span> <HashChip hash={c.verdict_hash} />
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className="text-muted">Agent attested</span> {c.status === "processing" ? <span className="text-muted">pending</span> : <TxLink sig={c.tx_attest} />}
+                      <span className="text-muted">Agent attested</span>{" "}
+                      {c.status === "processing" ? (
+                        <span className="text-muted">pending</span>
+                      ) : c.tx_attest || c.simulated ? (
+                        <TxLink sig={c.tx_attest} />
+                      ) : c.status === "failed" ? (
+                        <Badge tone="bad">failed{c.failure?.stage === "chain" ? " on-chain" : ""}</Badge>
+                      ) : (
+                        <span className="text-muted">not sent (rejected before the chain)</span>
+                      )}
                     </div>
                     <div className="flex items-center gap-2">
                       <span className="text-muted">Payout</span>

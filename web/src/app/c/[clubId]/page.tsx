@@ -31,6 +31,7 @@ const EVENT_LABEL: Record<string, string> = {
   approved: "Approval",
   paid: "Paid",
   rejected: "Rejected",
+  policy_updated: "Approvers changed",
   paused: "Club paused",
   unpaused: "Club resumed",
   error: "Error",

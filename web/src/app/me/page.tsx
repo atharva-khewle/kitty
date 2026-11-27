@@ -149,9 +149,10 @@ export default function MePage() {
                       <div className="min-w-0">
                         <p className="truncate font-medium">{c.vendor ?? "Receipt"}</p>
                         <p className="text-xs text-muted">{new Date(c.createdAt).toLocaleDateString()}</p>
+                        {c.status === "failed" && c.failure?.message ? <p className="max-w-md break-words text-xs text-bad">{c.failure.message}</p> : null}
                       </div>
                       <div className="flex flex-wrap items-center gap-3">
-                        <StatusChip claim={{ status: c.status, approved_by: [], simulated: c.simulated }} />
+                        <StatusChip claim={{ status: c.status, approved_by: [], simulated: c.simulated, failure: c.failure }} />
                         <span className="tabular-nums">{formatUsdc(c.amountMinor)} USDC</span>
                         {c.status === "paid" ? <TxLink sig={c.txPay} /> : null}
                       </div>

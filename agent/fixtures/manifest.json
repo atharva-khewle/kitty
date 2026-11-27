@@ -13,8 +13,8 @@
       "expectation": "flag: ARITHMETIC_MISMATCH (items + tax = 43.71, printed 48.71)"
     },
     "bar-bill.jpg": {
-      "sha256": "2647f65ee3045907c021d44a63509aa8949208a6e8851ab1450780765b4140a3",
-      "bytes": 67104,
+      "sha256": "bb6b4da8b6b0c8b0d468a0f0026cdd863e2694b27e4b8327ca839e39e2f27212",
+      "bytes": 79531,
       "expectation": "flag: BLOCKED_KEYWORD (beer) under an \"alcohol\" policy; arithmetic and GSTIN are fine"
     },
     "cafe-bill-synthetic-c2pa-ai.jpg": {
@@ -26,6 +26,36 @@
       "sha256": "049101ff32d5488bc492c118526d4832fff51205546a07c29d54b43190e2d5f6",
       "bytes": 156113,
       "expectation": "flag: AI_GENERATED_IMAGE. REAL C2PA manifest signed by a throwaway SYNTHETIC test CA (claim signature valid, signer untrusted)"
+    },
+    "print-shop.jpg": {
+      "sha256": "f5fc049d94bbc9e14e37e9abf51112599490de0808446e4158347b589b660975",
+      "bytes": 74410,
+      "expectation": "approve: arithmetic correct (800 + 144 = 944), valid GSTIN, about $10.67"
+    },
+    "cab-ride.jpg": {
+      "sha256": "4dbff55c07fe738f51723e039ed3cea752e2c78ca87637c1e94767e4b90f330c",
+      "bytes": 75395,
+      "expectation": "approve: arithmetic correct (1300 + 65 = 1365), valid GSTIN, about $15.42"
+    },
+    "venue-invoice.jpg": {
+      "sha256": "9b7962df359b98fd8ccd20b4bb0d09b3c9c5073874ae95dc38d3476a8667d6a0",
+      "bytes": 81070,
+      "expectation": "approve: arithmetic correct (9900 + 1782 = 11682), valid GSTIN, about $132; a 120 USDC claim is above the auto-pay limit so it waits for approvers"
+    },
+    "dinner-bill.jpg": {
+      "sha256": "a3eda4261d1f23b612dba81a6a9aa5af636f7eac421bb2a76bdb7b699bc0abbf",
+      "bytes": 80835,
+      "expectation": "approve when clean (2700 + 135 = 2835); the demo files dinner-bill-synthetic-c2pa-ai.jpg, a copy carrying a synthetic AI marker, which is flagged AI_GENERATED_IMAGE"
+    },
+    "dinner-bill-synthetic-c2pa-ai.jpg": {
+      "sha256": "43f97e5fbe379e40b9c0222f54b690f70891c7ea9d41375928871a0f9cd1a343",
+      "bytes": 81364,
+      "expectation": "flag: AI_GENERATED_IMAGE (synthetic unsigned C2PA-like marker; manifest detected, signature not validated)"
+    },
+    "snack-box.jpg": {
+      "sha256": "8dc20d9ea11a51095ffc9ba0b68a5d13f596d3d22d4bb829a47fe6f678ba6f91",
+      "bytes": 73851,
+      "expectation": "approve: arithmetic correct (580 + 29 = 609), valid GSTIN, about $6.88. Kept OUT of the demo reset so it can be filed live"
     }
   }
 }

@@ -1,0 +1,30 @@
+{
+  "synthetic": true,
+  "expectation": "approve: arithmetic correct (800 + 144 = 944), valid GSTIN, about $10.67",
+  "extracted": {
+    "vendor": "Sri Lakshmi Xerox & Print Hub",
+    "date": "2026-11-26",
+    "currency": "INR",
+    "total": 944,
+    "tax": 144,
+    "invoice_no": "SL-23871",
+    "line_items": [
+      {
+        "description": "A3 Colour Poster",
+        "qty": 8,
+        "amount": 600
+      },
+      {
+        "description": "Spiral Binding",
+        "qty": 2,
+        "amount": 80
+      },
+      {
+        "description": "Lamination A4",
+        "qty": 10,
+        "amount": 120
+      }
+    ],
+    "gstin": "29AAFCS6642K1ZU"
+  }
+}

@@ -1,6 +1,6 @@
 import type { ClaimRow, ClubRow, EventRow, MemberRow, Stats } from "@/lib/types";
 import { getServiceClient } from "../supabase";
-import { newInviteCode, type DuplicateStore, type Store } from "./types";
+import { isTestClub, newInviteCode, pickFeaturedClub, type DuplicateStore, type Store } from "./types";
 
 const BUCKET = "receipts";
 
@@ -147,21 +147,26 @@ export function createSupabaseStore(): Store {
     duplicateStore: () => dup,
 
     async stats(): Promise<Stats> {
-      const [clubs, claims, paid, flagged, featured] = await Promise.all([
-        db().from("clubs").select("id", { count: "exact", head: true }),
-        db().from("claims").select("id", { count: "exact", head: true }),
-        db().from("claims").select("amount_minor").eq("status", "paid").limit(5000),
-        db().from("claims").select("id", { count: "exact", head: true }).eq("decision", "flag"),
-        db().from("clubs").select("id").order("created_at", { ascending: false }).limit(1),
+      // E2E test clubs ("E2E ...") are excluded from every public number and from the featured club
+      const cr = await db().from("clubs").select("id,name,onchain_id").order("created_at", { ascending: false }).limit(500);
+      const all = must(cr, "stats.clubs") as { id: string; name: string; onchain_id: number | null }[];
+      const clubs = all.filter((c) => !isTestClub(c.name));
+      const ids = clubs.map((c) => c.id);
+      const featuredClubId = pickFeaturedClub(clubs);
+      if (ids.length === 0) return { clubs: 0, claims: 0, paidMinor: 0, paidCount: 0, flaggedCount: 0, featuredClubId };
+      const [claims, paid, flagged] = await Promise.all([
+        db().from("claims").select("id", { count: "exact", head: true }).in("club_id", ids).neq("status", "failed"),
+        db().from("claims").select("amount_minor").eq("status", "paid").in("club_id", ids).limit(5000),
+        db().from("claims").select("id", { count: "exact", head: true }).in("club_id", ids).eq("decision", "flag"),
       ]);
       const paidRows = must(paid, "stats.paid") as { amount_minor: number }[];
       return {
-        clubs: clubs.count ?? 0,
+        clubs: ids.length,
         claims: claims.count ?? 0,
         paidMinor: paidRows.reduce((a, c) => a + Number(c.amount_minor), 0),
         paidCount: paidRows.length,
         flaggedCount: flagged.count ?? 0,
-        featuredClubId: (must(featured, "stats.featured") as { id: string }[])[0]?.id ?? null,
+        featuredClubId,
       };
     },
 
