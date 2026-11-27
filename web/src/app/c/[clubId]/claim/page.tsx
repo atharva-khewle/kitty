@@ -5,6 +5,7 @@ import Link from "next/link";
 import { use, useEffect, useMemo, useRef, useState } from "react";
 import { HashChip, StatusChip, TxLink } from "@/components/bits";
 import { ReasonList } from "@/components/claim-card";
+import { ProvenanceBadge } from "@/components/extras";
 import { Badge, Button, Card, CardBody, CardHeader, Field, Input, Notice, Select, Skeleton, Textarea } from "@/components/ui";
 import { getBrowserSupabase, useApi, useAppConfig, useClubLive } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -401,6 +402,8 @@ function ResultCard({ r, threshold, clubId, onAgain }: { r: Result; threshold: n
             </Badge>
           ) : null}
         </div>
+
+        <ProvenanceBadge verdict={r.claim.verdict} withExplainer />
 
         {r.summary ? <p className="rounded-xl bg-card2 px-3 py-2 text-sm">{r.summary}</p> : null}
         <ReasonList reasons={r.reasons} />

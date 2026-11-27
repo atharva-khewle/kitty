@@ -4,7 +4,9 @@ import { address } from "@solana/kit";
 import { BadgeCheck, Download, Loader2, ShieldAlert, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { use, useMemo, useState } from "react";
+import { AskTreasury } from "@/components/ask-treasury";
 import { AddrLink, HashChip, StatusChip, TxLink } from "@/components/bits";
+import { CostPerAttendee, ProvenanceBadge } from "@/components/extras";
 import { Badge, Button, Card, CardBody, CardHeader, EmptyState, Notice, Skeleton, Stat } from "@/components/ui";
 import { useAppConfig, useClubLive } from "@/lib/api";
 import { toHex, verdictHashHex } from "@/lib/canonical";
@@ -154,12 +156,13 @@ export default function ProofPage({ params }: { params: Promise<{ clubId: string
             claims.map((c) => {
               const v = results[c.id];
               return (
-                <Card key={c.id} className="p-4">
+                <Card key={c.id} id={`claim-${c.id}`} className="scroll-mt-24 p-4 transition">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <h3 className="font-semibold">{c.vendor ?? "Unknown vendor"}</h3>
                         <StatusChip claim={c} threshold={club.policy.threshold} />
+                        <ProvenanceBadge verdict={c.verdict} />
                       </div>
                       <p className="text-sm text-muted">
                         {cats.get(c.category_id) ?? `Category ${c.category_id}`} · receipt dated {c.receipt_date ?? "unknown"} · filed {new Date(c.created_at).toLocaleDateString()}
@@ -219,6 +222,8 @@ export default function ProofPage({ params }: { params: Promise<{ clubId: string
         </section>
 
         <aside className="space-y-6">
+          <AskTreasury clubId={club.id} claims={claims} compact />
+          <CostPerAttendee detail={data} />
           <Card>
             <CardHeader title="Spend by category" subtitle="Paid claims only" />
             <CardBody className="space-y-3">

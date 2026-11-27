@@ -1,13 +1,13 @@
 "use client";
 
 import { isAddress } from "@solana/kit";
-import { CheckCircle2, Mail, Wallet } from "lucide-react";
+import { CheckCircle2, KeyRound, Wallet } from "lucide-react";
 import Link from "next/link";
-import { use, useEffect, useState } from "react";
+import { use, useCallback, useEffect, useRef, useState } from "react";
+import { PollarGate, type PollarIdentity } from "@/components/pollar-gate";
 import { Badge, Button, Card, CardBody, CardHeader, Field, Input, Notice, Skeleton } from "@/components/ui";
 import { WalletMenu } from "@/components/wallet-menu";
 import { useApi } from "@/lib/api";
-import { POLLAR_AVAILABLE, usePollarAddress } from "@/lib/pollar";
 import { formatUsdc } from "@/lib/usdc";
 import { useKittyWallet } from "@/lib/wallet/context";
 
@@ -24,7 +24,6 @@ export default function JoinPage({ params }: { params: Promise<{ code: string }>
   const { code } = use(params);
   const wallet = useKittyWallet();
   const api = useApi();
-  const pollar = usePollarAddress();
 
   const [club, setClub] = useState<ClubInfo | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -34,6 +33,9 @@ export default function JoinPage({ params }: { params: Promise<{ code: string }>
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<null | { status: string; clubId: string }>(null);
+  const [pollar, setPollar] = useState<PollarIdentity | null>(null);
+  const onPollar = useCallback((v: PollarIdentity | null) => setPollar(v), []);
+  const pendingPollarJoin = useRef(false);
 
   useEffect(() => {
     api
@@ -42,23 +44,11 @@ export default function JoinPage({ params }: { params: Promise<{ code: string }>
       .catch((e) => setLoadError(e instanceof Error ? e.message : "Invalid invite"));
   }, [api, code]);
 
-  const address = wallet.address ?? pollar.address;
-
-  async function join() {
-    setError(null);
-    if (!address) return setError("Connect a wallet first.");
-    const p = payout.trim() || address;
-    if (!isAddress(p)) return setError("Payout address must be a valid Solana address.");
+  async function send(body: Record<string, unknown>) {
     setBusy(true);
+    setError(null);
     try {
-      const r = await api.post<{ status: string; clubId: string }>("/api/join", {
-        code,
-        wallet: address,
-        payout: p,
-        displayName: name.trim() || undefined,
-        email: email.trim() || undefined,
-      });
-      setStatus(r);
+      setStatus(await api.post<{ status: string; clubId: string }>("/api/join", { code, ...body }));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not send your request");
     } finally {
@@ -66,8 +56,50 @@ export default function JoinPage({ params }: { params: Promise<{ code: string }>
     }
   }
 
+  async function join() {
+    if (!wallet.address) return setError("Connect a wallet first.");
+    const p = payout.trim() || wallet.address;
+    if (!isAddress(p)) return setError("Payout address must be a valid Solana address.");
+    await send({ wallet: wallet.address, payout: p, displayName: name.trim() || undefined, email: email.trim() || undefined });
+  }
+
+  // Pollar members: identity = a browser device key (signs in to Kitty, holds nothing), payout = their Pollar wallet.
+  const joinWithPollar = useCallback(() => {
+    if (!pollar) return;
+    void send({
+      wallet: wallet.address,
+      payout: pollar.address,
+      payoutKind: "pollar",
+      displayName: name.trim() || undefined,
+      email: pollar.email ?? undefined,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pollar, wallet.address, name, api]);
+
+  async function startPollarJoin() {
+    setError(null);
+    if (wallet.address) return joinWithPollar();
+    pendingPollarJoin.current = true;
+    try {
+      await wallet.connectDevice();
+    } catch (e) {
+      pendingPollarJoin.current = false;
+      setError(e instanceof Error ? e.message : "Could not create the device key");
+    }
+  }
+
+  // runs once the device identity is connected (state has updated, so `api` carries the new identity)
+  useEffect(() => {
+    if (pendingPollarJoin.current && wallet.address && wallet.kind === "device") {
+      pendingPollarJoin.current = false;
+      joinWithPollar();
+    }
+  }, [wallet.address, wallet.kind, joinWithPollar]);
+
   if (loadError) return <Notice tone="bad">{loadError}</Notice>;
   if (!club) return <Skeleton className="mx-auto h-80 max-w-lg" />;
+
+  const showPollar = !wallet.address || wallet.kind === "device";
 
   return (
     <div className="mx-auto max-w-lg space-y-5">
@@ -102,22 +134,27 @@ export default function JoinPage({ params }: { params: Promise<{ code: string }>
               <>
                 <h2 className="text-xl font-semibold">Request sent</h2>
                 <p className="text-sm text-muted">The club admin needs to approve you (one on-chain step). Once they do, you can file claims. No SOL needed on your side.</p>
-                <Link href={`/c/${status.clubId}`}>
-                  <Button variant="secondary">View the club</Button>
-                </Link>
+                <div className="flex flex-wrap justify-center gap-2">
+                  <Link href={`/c/${status.clubId}`}>
+                    <Button variant="secondary">View the club</Button>
+                  </Link>
+                  <Link href="/me">
+                    <Button variant="ghost">My payouts</Button>
+                  </Link>
+                </div>
               </>
             )}
           </CardBody>
         </Card>
       ) : (
-        <Card>
-          <CardHeader title="Join this club" subtitle="Your wallet is how the club pays you." />
-          <CardBody className="space-y-4">
-            {address ? (
-              <>
+        <>
+          {wallet.address && wallet.kind !== "device" ? (
+            <Card>
+              <CardHeader title="Join this club" subtitle="Your wallet is how the club pays you." />
+              <CardBody className="space-y-4">
                 <div className="rounded-lg bg-card2 px-3 py-2 text-sm">
                   <span className="text-muted">Connected: </span>
-                  <span className="break-all font-mono text-xs">{address}</span>
+                  <span className="break-all font-mono text-xs">{wallet.address}</span>
                 </div>
                 <Field label="Your name" hint="Shown to the admin and approvers.">
                   <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder="Asha Rao" />
@@ -126,43 +163,54 @@ export default function JoinPage({ params }: { params: Promise<{ code: string }>
                   <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={120} placeholder="asha@example.com" />
                 </Field>
                 <Field label="Payout address" hint="Where reimbursements are sent. Defaults to your wallet. Once the admin approves you, this is fixed on-chain.">
-                  <Input className="font-mono text-xs" value={payout} onChange={(e) => setPayout(e.target.value)} placeholder={address} />
+                  <Input className="font-mono text-xs" value={payout} onChange={(e) => setPayout(e.target.value)} placeholder={wallet.address} />
                 </Field>
-                {wallet.address && !wallet.signedIn && wallet.kind !== "demo" ? (
-                  <Notice tone="warn">
-                    You&apos;ll be asked to sign a free message to prove this wallet is yours (no transaction, no fee).
-                  </Notice>
-                ) : null}
+                {!wallet.signedIn && wallet.kind !== "demo" ? <Notice tone="warn">You&apos;ll be asked to sign a free message to prove this wallet is yours (no transaction, no fee).</Notice> : null}
                 {error ? <Notice tone="bad">{error}</Notice> : null}
                 <Button className="w-full" size="lg" onClick={join} loading={busy}>
                   Request to join
                 </Button>
-              </>
-            ) : (
-              <div className="space-y-4">
-                <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-border px-4 py-6 text-center">
-                  <Wallet className="size-8 text-muted" aria-hidden />
-                  <p className="text-sm text-muted">Connect a Solana wallet to continue.</p>
+              </CardBody>
+            </Card>
+          ) : (
+            <Card>
+              <CardHeader title="Join this club" subtitle="Connect a Solana wallet, or sign in with email." />
+              <CardBody className="space-y-5">
+                <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-border px-4 py-5 text-center">
+                  <Wallet className="size-7 text-muted" aria-hidden />
+                  <p className="text-sm text-muted">I have a Solana wallet</p>
                   <WalletMenu />
                 </div>
-                <div className="rounded-xl border border-border p-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="flex items-center gap-2 text-sm font-medium">
-                      <Mail className="size-4" aria-hidden /> I don&apos;t have a wallet
+
+                {showPollar ? (
+                  <div className="space-y-3 rounded-xl border border-border p-4">
+                    <p className="text-sm font-medium">I don&apos;t have a wallet</p>
+                    <p className="text-sm text-muted">
+                      Sign in with email and Pollar creates a wallet to <strong className="text-fg">receive</strong> your reimbursements. Kitty also makes a key on this device to sign you in to Kitty. It never
+                      holds money.
                     </p>
-                    {POLLAR_AVAILABLE ? null : <Badge tone="warn">coming in this build</Badge>}
+                    <PollarGate onChange={onPollar} />
+                    {pollar ? (
+                      <div className="space-y-3 border-t border-border pt-3">
+                        <Field label="Your name" hint="Shown to the admin and approvers.">
+                          <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder="Asha Rao" />
+                        </Field>
+                        <p className="flex items-start gap-2 text-xs text-muted">
+                          <KeyRound className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                          Payouts go to your Pollar wallet above. Once the admin approves you, that address is fixed on-chain.
+                        </p>
+                        {error ? <Notice tone="bad">{error}</Notice> : null}
+                        <Button className="w-full" size="lg" onClick={startPollarJoin} loading={busy}>
+                          Request to join with my Pollar wallet
+                        </Button>
+                      </div>
+                    ) : null}
                   </div>
-                  <p className="mt-1 text-sm text-muted">
-                    Sign in with email or Google and get a managed Solana wallet, powered by Pollar, so you can be reimbursed without knowing anything about crypto.
-                  </p>
-                  <Button className="mt-3" variant="secondary" size="sm" disabled={!POLLAR_AVAILABLE} onClick={() => pollar.login?.()}>
-                    Continue with email or Google
-                  </Button>
-                </div>
-              </div>
-            )}
-          </CardBody>
-        </Card>
+                ) : null}
+              </CardBody>
+            </Card>
+          )}
+        </>
       )}
     </div>
   );

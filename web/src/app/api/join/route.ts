@@ -28,6 +28,8 @@ interface Body {
   payout?: string;
   displayName?: string;
   email?: string;
+  /** "pollar" when the payout address is a Pollar custodial wallet (receive-only) */
+  payoutKind?: string;
 }
 
 /** Invite code -> pending member (wallet + payout address). The admin then signs add_member to activate. */
@@ -53,6 +55,9 @@ export const POST = route(async (req: Request) => {
     email: body.email ? String(body.email).slice(0, 120) : undefined,
     status: "pending",
   });
-  if (!existing) await store.addEvent({ club_id: club.id, kind: "member_requested", data: { wallet } });
+  const payoutKind = body.payoutKind === "pollar" ? "pollar" : undefined;
+  if (!existing || existing.payout !== payout) {
+    await store.addEvent({ club_id: club.id, kind: "member_requested", data: { wallet, payout, ...(payoutKind ? { payout_kind: payoutKind } : {}) } });
+  }
   return json({ status: member.status, clubId: club.id, clubName: club.name });
 });

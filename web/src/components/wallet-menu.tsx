@@ -91,8 +91,8 @@ export function WalletMenu({ compact = false }: { compact?: boolean }) {
         {open ? (
           <div className="absolute right-0 top-full z-50 mt-2 w-72 rounded-xl border border-border bg-card p-4 shadow-lg">
             <div className="mb-2 flex items-center gap-2">
-              <Badge tone={w.kind === "demo" ? "warn" : w.kind === "dev" ? "info" : "ok"}>
-                {w.kind === "demo" ? "Demo identity (simulated)" : w.kind === "dev" ? "Local dev wallet" : w.label}
+              <Badge tone={w.kind === "demo" ? "warn" : w.kind === "dev" || w.kind === "device" ? "info" : "ok"}>
+                {w.kind === "demo" ? "Demo identity (simulated)" : w.kind === "dev" ? "Local dev wallet" : w.kind === "device" ? "Device key (holds no funds)" : w.label}
               </Badge>
             </div>
             <p className="break-all rounded-lg bg-card2 px-3 py-2 font-mono text-xs">{w.address}</p>

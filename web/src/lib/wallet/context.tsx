@@ -20,7 +20,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { createKeyPairSignerFromBytes, signBytes, type TransactionSigner } from "@solana/kit";
+import { createKeyPairSignerFromBytes, createKeyPairSignerFromPrivateKeyBytes, signBytes, type TransactionSigner } from "@solana/kit";
 import {
   createSolanaDevnet,
   createSolanaLocalnet,
@@ -33,9 +33,11 @@ import {
 } from "@wallet-ui/react";
 import { CLUSTER, RPC_URL, WALLET_CHAIN } from "../config";
 import { encodeSession, sessionMessage } from "../auth-message";
+import { loadDeviceSeed, loadOrCreateDeviceSeed } from "../device-key";
 import { getBrowserSupabase, loadConfig } from "../runtime-config";
 
-export type WalletKind = "standard" | "dev" | "demo";
+/** standard = Wallet Standard wallet; dev = localnet keypair; device = browser-held identity key (no funds, Pollar members); demo = simulated */
+export type WalletKind = "standard" | "dev" | "device" | "demo";
 
 export interface DevWalletInfo {
   label: string;
@@ -52,6 +54,8 @@ export interface KittyWallet {
   signer: TransactionSigner | null;
   signedIn: boolean;
   connectDev(w: DevWalletInfo): Promise<void>;
+  /** Create (or reuse) this browser's device key and use it as the Kitty identity. */
+  connectDevice(): Promise<string>;
   connectDemo(id: { label: string; wallet: string }): void;
   disconnect(): void;
   /** Sign in once (one wallet prompt per hour) and return the auth headers for API calls. */
@@ -152,14 +156,14 @@ function StandardBridge({ account, onReady }: { account: UiWalletAccount; onRead
 function Inner({ children }: { children: ReactNode }) {
   const ui = useWalletUi();
   const [std, setStd] = useState<StdBridge | null>(null);
-  const [dev, setDev] = useState<{ label: string; signer: TransactionSigner; keyPair: CryptoKeyPair } | null>(null);
+  const [dev, setDev] = useState<{ kind: "dev" | "device"; label: string; signer: TransactionSigner; keyPair: CryptoKeyPair } | null>(null);
   const [demo, setDemo] = useState<{ label: string; wallet: string } | null>(null);
   const [sess, setSess] = useState<{ address: string; rec: SessionRec } | null>(null);
   const [ready, setReady] = useState(false);
 
   // A connected Wallet Standard account always wins over a remembered dev / demo identity.
   const stdActive = Boolean(ui.account && std);
-  const kind: WalletKind | null = stdActive ? "standard" : dev ? "dev" : demo ? "demo" : null;
+  const kind: WalletKind | null = stdActive ? "standard" : dev ? dev.kind : demo ? "demo" : null;
   const address = stdActive ? std!.address : (dev?.signer.address ?? demo?.wallet ?? null);
   const label = stdActive ? std!.label : (dev?.label ?? demo?.label ?? null);
   const signer = stdActive ? std!.signer : (dev?.signer ?? null);
@@ -173,7 +177,7 @@ function Inner({ children }: { children: ReactNode }) {
       ui.disconnect();
       setDemo(null);
       setSess(null);
-      setDev({ label: w.label, signer, keyPair: signer.keyPair });
+      setDev({ kind: "dev", label: w.label, signer, keyPair: signer.keyPair });
       try {
         localStorage.setItem(IDENTITY_KEY, JSON.stringify({ kind: "dev", label: w.label }));
       } catch {
@@ -182,6 +186,20 @@ function Inner({ children }: { children: ReactNode }) {
     },
     [ui],
   );
+
+  const connectDevice = useCallback(async (): Promise<string> => {
+    const signer = await createKeyPairSignerFromPrivateKeyBytes(loadOrCreateDeviceSeed());
+    ui.disconnect();
+    setDemo(null);
+    setSess(null);
+    setDev({ kind: "device", label: "Device key", signer, keyPair: signer.keyPair });
+    try {
+      localStorage.setItem(IDENTITY_KEY, JSON.stringify({ kind: "device", label: "Device key" }));
+    } catch {
+      /* ignore */
+    }
+    return signer.address;
+  }, [ui]);
 
   const connectDemo = useCallback(
     (id: { label: string; wallet: string }) => {
@@ -221,6 +239,7 @@ function Inner({ children }: { children: ReactNode }) {
         if (raw) {
           const id = JSON.parse(raw) as { kind: WalletKind; label: string; wallet?: string };
           if (id.kind === "demo" && id.wallet) setDemo({ label: id.label, wallet: id.wallet });
+          if (id.kind === "device" && loadDeviceSeed()) await connectDevice();
           if (id.kind === "dev") {
             const r = await fetch("/api/dev-wallets", { cache: "no-store" });
             if (r.ok) {
@@ -236,7 +255,7 @@ function Inner({ children }: { children: ReactNode }) {
         setReady(true);
       }
     })();
-  }, [connectDev]);
+  }, [connectDev, connectDevice]);
 
   const peekHeaders = useCallback((): Record<string, string> => {
     if (!address) return {};
@@ -249,7 +268,7 @@ function Inner({ children }: { children: ReactNode }) {
     if (kind === "demo") return { "x-kitty-wallet": address };
     if (current) return headersFor(address, current);
     const signMsg = async (msg: Uint8Array): Promise<Uint8Array> => {
-      if (kind === "dev" && dev) return new Uint8Array(await signBytes(dev.keyPair.privateKey, msg));
+      if ((kind === "dev" || kind === "device") && dev) return new Uint8Array(await signBytes(dev.keyPair.privateKey, msg));
       if (kind === "standard" && std) return std.signMessage(msg);
       throw new Error("No wallet connected");
     };
@@ -279,12 +298,13 @@ function Inner({ children }: { children: ReactNode }) {
       signer,
       signedIn: kind === "demo" ? true : Boolean(current),
       connectDev,
+      connectDevice,
       connectDemo,
       disconnect,
       authHeaders,
       peekHeaders,
     }),
-    [ready, address, kind, label, signer, current, connectDev, connectDemo, disconnect, authHeaders, peekHeaders],
+    [ready, address, kind, label, signer, current, connectDev, connectDevice, connectDemo, disconnect, authHeaders, peekHeaders],
   );
 
   return (

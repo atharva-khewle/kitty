@@ -6,8 +6,10 @@ import Link from "next/link";
 import { QRCodeSVG } from "qrcode.react";
 import { use, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { AskTreasury } from "@/components/ask-treasury";
 import { AddrLink, CopyButton, Section } from "@/components/bits";
 import { ClaimCard } from "@/components/claim-card";
+import { BurnDown, CostPerAttendee, EventLinkForm, TrustCard } from "@/components/extras";
 import { Badge, Button, Card, CardBody, CardHeader, EmptyState, Field, Input, Notice, Progress, Skeleton, Stat } from "@/components/ui";
 import { useApi, useAppConfig, useClubLive } from "@/lib/api";
 import { addMemberOnchain, approveClaimOnchain, depositOnchain, rejectClaimOnchain, setPausedOnchain } from "@/lib/club-actions";
@@ -276,6 +278,7 @@ export default function DashboardPage({ params }: { params: Promise<{ clubId: st
                         </span>
                       </div>
                       <Progress value={b.spentMinor} max={b.capMinor} tone={ratio >= 1 ? "bad" : ratio >= 0.8 ? "warn" : "primary"} />
+                      <BurnDown budget={b} />
                     </div>
                   );
                 })}
@@ -283,6 +286,8 @@ export default function DashboardPage({ params }: { params: Promise<{ clubId: st
               </CardBody>
             </Card>
           </Section>
+
+          <TrustCard trust={data.trust} />
 
           <Section
             title="Claims"
@@ -309,6 +314,9 @@ export default function DashboardPage({ params }: { params: Promise<{ clubId: st
         </div>
 
         <aside className="space-y-6">
+          <AskTreasury clubId={club.id} claims={claims} />
+          <CostPerAttendee detail={data} />
+          {isAdmin ? <EventLinkForm key={club.event?.url ?? "none"} clubId={club.id} currentUrl={club.event?.url ?? null} onSaved={refresh} /> : null}
           <Card>
             <CardHeader title="Fund the vault" subtitle={chainLive ? "Deposits USDC from your wallet." : "Simulated: no chain configured."} />
             <CardBody className="space-y-3">
@@ -364,6 +372,11 @@ export default function DashboardPage({ params }: { params: Promise<{ clubId: st
                       <div className="min-w-0 text-sm">
                         <p className="truncate font-medium">{m.display_name ?? "New member"}</p>
                         <AddrLink addr={m.wallet} />
+                        {m.payoutKind === "pollar" && m.payout ? (
+                          <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted">
+                            payout <Badge tone="primary">Pollar wallet</Badge> <AddrLink addr={m.payout} />
+                          </p>
+                        ) : null}
                       </div>
                       <Button size="sm" onClick={() => activateMember(m.wallet, m.payout ?? m.wallet, m.display_name ?? undefined)} loading={busyAction === `member:${m.wallet}`}>
                         Approve

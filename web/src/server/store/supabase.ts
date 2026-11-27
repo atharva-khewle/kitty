@@ -68,11 +68,28 @@ export function createSupabaseStore(): Store {
     async updateClubPolicy(id, policy) {
       must(await db().from("clubs").update({ policy_json: policy }).eq("id", id).select("id"), "updateClubPolicy");
     },
+    async updateClubEvent(id, ev) {
+      must(
+        await db().from("clubs").update({ event_url: ev.url, event_stats: ev.stats, event_stats_at: ev.at }).eq("id", id).select("id"),
+        "updateClubEvent",
+      );
+    },
     async listClubs(limit = 50) {
       const r = await db().from("clubs").select("*").order("created_at", { ascending: false }).limit(limit);
       return must(r, "listClubs") as ClubRow[];
     },
 
+    async listMemberships(wallet) {
+      const mr = await db().from("members").select("*").eq("wallet", wallet).neq("status", "removed");
+      const members = must(mr, "listMemberships") as MemberRow[];
+      if (!members.length) return [];
+      const cr = await db().from("clubs").select("*").in("id", members.map((x) => x.club_id));
+      const clubs = new Map((must(cr, "listMemberships.clubs") as ClubRow[]).map((c) => [c.id, c]));
+      return members.flatMap((member) => {
+        const club = clubs.get(member.club_id);
+        return club ? [{ member, club }] : [];
+      });
+    },
     async getMember(clubId, wallet) {
       const r = await db().from("members").select("*").eq("club_id", clubId).eq("wallet", wallet).maybeSingle();
       return must(r, "getMember") as MemberRow | null;

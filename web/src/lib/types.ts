@@ -23,6 +23,17 @@ export interface PolicyJson {
   paused?: boolean;
 }
 
+/** Event page headline numbers (agent extractEventStats). source "mock" = simulated numbers, no Firecrawl key. */
+export interface EventStatsDTO {
+  eventName: string;
+  date: string | null;
+  attendees: number;
+  registered?: number;
+  city?: string;
+  host?: string;
+  source: "firecrawl-scrape" | "mock";
+}
+
 export interface ClubRow {
   id: string;
   onchain_id: number | null;
@@ -34,6 +45,9 @@ export interface ClubRow {
   policy_text: string | null;
   policy_json: PolicyJson;
   invite_code: string;
+  event_url: string | null;
+  event_stats: EventStatsDTO | null;
+  event_stats_at: string | null;
   created_at: string;
 }
 
@@ -165,6 +179,8 @@ export interface PublicClub {
   policy: PolicyJson;
   paused: boolean;
   created_at: string;
+  /** linked event page + its scraped headline numbers (public) */
+  event: { url: string; stats: EventStatsDTO | null; fetchedAt: string | null } | null;
   /** only for the club admin */
   invite_code?: string;
 }
@@ -176,6 +192,12 @@ export interface BudgetView {
   spentMinor: number;
   periodSecs: number;
   source: "onchain" | "derived";
+  /** burn-down for the current period */
+  periodStartMs: number;
+  periodEndMs: number | null;
+  spendPerDayMinor: number;
+  projectedExhaustionMs: number | null;
+  pace: "no_spend" | "on_track" | "at_risk" | "exhausted";
 }
 
 export interface ClubTotals {
@@ -187,6 +209,28 @@ export interface ClubTotals {
   source: "onchain" | "derived";
 }
 
+export interface TrustOverride {
+  claimId: string;
+  vendor: string | null;
+  amountMinor: number;
+  agent: "approve" | "flag";
+  human: "paid" | "rejected";
+  topReason: string | null;
+  at: string;
+}
+
+/** How often humans agree with the agent (derived from claims + events, no schema). */
+export interface TrustSummary {
+  /** claims a human decided: paid via approvals, or rejected by a person */
+  decided: number;
+  /** of those, agent approve -> Paid and agent flag -> Rejected */
+  agreed: number;
+  agreementPct: number | null;
+  /** paid automatically by the agent attest, no human involved */
+  autoPaid: number;
+  overrides: TrustOverride[];
+}
+
 export type Role = "admin" | "approver" | "member" | "none";
 
 export interface ClubDetail {
@@ -196,8 +240,9 @@ export interface ClubDetail {
   events: EventRow[];
   members: { total: number; active: number; pending: number };
   /** only for the club admin */
-  staffMembers?: Pick<MemberRow, "wallet" | "payout" | "display_name" | "status" | "member_pda">[];
+  staffMembers?: (Pick<MemberRow, "wallet" | "payout" | "display_name" | "status" | "member_pda"> & { payoutKind: "pollar" | "wallet" })[];
   totals: ClubTotals;
+  trust: TrustSummary;
   viewer: { wallet: string | null; role: Role; /** active member (can file claims) */ member: boolean };
 }
 
@@ -239,4 +284,30 @@ export interface CompiledPolicyDTO {
   warnings: string[];
   source: "claude" | "mock-heuristic";
   model: string;
+}
+
+/** POST /api/clubs/[id]/ask */
+export interface AskResponse {
+  answer: string;
+  citedClaimIds: string[];
+  /** "mock" = deterministic local rules, not Claude */
+  model: string;
+  mock: boolean;
+}
+
+/** GET /api/me: a member's own view across clubs (auth required). */
+export interface MeMembership {
+  club: { id: string; name: string; mint: string | null; onchainChain: boolean };
+  member: { wallet: string; payout: string | null; status: MemberStatus; payoutKind: "pollar" | "wallet" };
+  claims: {
+    id: string;
+    vendor: string | null;
+    amountMinor: number;
+    status: ClaimStatus;
+    createdAt: string;
+    txPay: string | null;
+    simulated: boolean;
+  }[];
+  /** sum of simulated payouts to this payout address (only meaningful when the chain is not live) */
+  simulatedReceivedMinor: number;
 }

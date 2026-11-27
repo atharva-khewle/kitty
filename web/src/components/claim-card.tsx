@@ -7,6 +7,7 @@ import { useApi } from "@/lib/api";
 import type { ClaimRow, PublicClaim, VerdictReason } from "@/lib/types";
 import { formatUsdc } from "@/lib/usdc";
 import { AddrLink, HashChip, RiskChip, StatusChip, TxLink } from "./bits";
+import { ProvenanceBadge } from "./extras";
 import { Badge, Button, Card, Notice } from "./ui";
 
 const SEV_TONE = { info: "neutral", warn: "warn", block: "bad" } as const;
@@ -75,13 +76,14 @@ export function ClaimCard({ claim, categoryName, threshold, viewer, busy, onDeci
   }
 
   return (
-    <Card className="p-4">
+    <Card id={`claim-${claim.id}`} className="scroll-mt-24 p-4 transition">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="truncate font-semibold">{claim.vendor ?? (claim.status === "processing" ? "Reading receipt…" : "Unknown vendor")}</h3>
             <StatusChip claim={claim} threshold={threshold} />
             <RiskChip score={claim.risk_score} />
+            <ProvenanceBadge verdict={claim.verdict} />
           </div>
           <p className="mt-0.5 text-sm text-muted">
             {categoryName} · {claim.receipt_date ?? "date unknown"} · filed {new Date(claim.created_at).toLocaleDateString()}

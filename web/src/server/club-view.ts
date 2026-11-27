@@ -14,6 +14,7 @@ import type {
   PublicClaim,
   PublicClub,
   Role,
+  TrustSummary,
 } from "@/lib/types";
 import type { Store } from "./store";
 import { readClaimChain, readClubChain, type ChainClubState } from "./solana";
@@ -39,30 +40,112 @@ export function derivedSpent(club: ClubRow, claims: ClaimRow[], categoryId: numb
     .reduce((a, c) => a + c.amount_minor, 0);
 }
 
+const DAY_MS = 86_400_000;
+
+/** Spend per day over the current period and the date the budget would run dry at that pace. */
+function burnDown(cap: number, spent: number, startMs: number, periodSecs: number, nowMs: number) {
+  const endMs = periodSecs > 0 ? startMs + periodSecs * 1000 : null;
+  const elapsedDays = Math.max((nowMs - startMs) / DAY_MS, 1);
+  const rate = spent / elapsedDays;
+  const remaining = cap - spent;
+  let projected: number | null = null;
+  let pace: BudgetView["pace"];
+  if (remaining <= 0) pace = "exhausted";
+  else if (spent <= 0) pace = "no_spend";
+  else {
+    projected = nowMs + (remaining / rate) * DAY_MS;
+    // a budget that resets is on track if it outlasts the period; one that never resets if it lasts 90+ days
+    pace = projected >= (endMs ?? nowMs + 90 * DAY_MS) ? "on_track" : "at_risk";
+  }
+  return { periodStartMs: startMs, periodEndMs: endMs, spendPerDayMinor: Math.round(rate), projectedExhaustionMs: projected ? Math.round(projected) : null, pace };
+}
+
 export function budgetViews(club: ClubRow, claims: ClaimRow[], chain: ChainClubState | null): BudgetView[] {
-  const nowSec = Math.floor(Date.now() / 1000);
-  return (club.policy_json.categories ?? []).map((cat) => {
+  const nowMs = Date.now();
+  const nowSec = Math.floor(nowMs / 1000);
+  return (club.policy_json.categories ?? []).map((cat): BudgetView => {
     const b = chain?.budgets.get(cat.id);
     if (b) {
       const rolled = b.periodSecs > 0 && nowSec >= b.periodStart + b.periodSecs;
+      const spent = rolled ? 0 : b.spent;
+      // after a lazy roll the new period started at the last period boundary
+      const startSec = rolled ? nowSec - ((nowSec - b.periodStart) % b.periodSecs) : b.periodStart;
       return {
         categoryId: cat.id,
         name: b.name || cat.name,
         capMinor: b.cap,
-        spentMinor: rolled ? 0 : b.spent,
+        spentMinor: spent,
         periodSecs: b.periodSecs,
-        source: "onchain" as const,
+        source: "onchain",
+        ...burnDown(b.cap, spent, startSec * 1000, b.periodSecs, nowMs),
       };
     }
+    const spent = derivedSpent(club, claims, cat.id, cat.periodSecs);
     return {
       categoryId: cat.id,
       name: cat.name,
       capMinor: cat.capMinor,
-      spentMinor: derivedSpent(club, claims, cat.id, cat.periodSecs),
+      spentMinor: spent,
       periodSecs: cat.periodSecs,
-      source: "derived" as const,
+      source: "derived",
+      ...burnDown(cat.capMinor, spent, windowStartMs(club, cat.periodSecs, nowMs) || Date.parse(club.created_at), cat.periodSecs, nowMs),
     };
   });
+}
+
+/**
+ * Agent trust: how often humans end up agreeing with the agent. Only claims a PERSON decided count (paid after
+ * approvals, or rejected by an approver/admin); claims the agent auto-paid and agent-side duplicate rejections do not.
+ * Agreement = agent approve -> Paid, or agent flag -> Rejected.
+ */
+export function trustSummary(claims: ClaimRow[], events: EventRow[]): TrustSummary {
+  const byClaim = new Map<string, EventRow[]>();
+  for (const e of events) {
+    if (!e.claim_id) continue;
+    const l = byClaim.get(e.claim_id) ?? [];
+    l.push(e);
+    byClaim.set(e.claim_id, l);
+  }
+  let decided = 0;
+  let agreed = 0;
+  let autoPaid = 0;
+  const overrides: TrustSummary["overrides"] = [];
+  for (const c of claims) {
+    if (!c.decision) continue;
+    const evs = byClaim.get(c.id) ?? [];
+    let human: "paid" | "rejected" | null = null;
+    let at = c.updated_at;
+    if (c.status === "paid") {
+      if (evs.some((e) => e.kind === "approved")) {
+        human = "paid";
+        at = evs.filter((e) => e.kind === "paid").at(-1)?.created_at ?? at;
+      } else autoPaid++;
+    } else if (c.status === "rejected") {
+      const rej = evs.find((e) => e.kind === "rejected" && e.data.by && e.data.by !== "agent");
+      if (rej) {
+        human = "rejected";
+        at = rej.created_at;
+      }
+    }
+    if (!human) continue;
+    decided++;
+    if ((c.decision === "approve" && human === "paid") || (c.decision === "flag" && human === "rejected")) agreed++;
+    else {
+      const reasons = c.verdict?.reasons ?? [];
+      // only warn/block reasons explain a disagreement; info notes (e.g. above auto-pay limit) would mislead
+      const top = [...reasons].filter((r) => r.severity !== "info").sort((x, y) => ({ block: 0, warn: 1, info: 2 })[x.severity] - ({ block: 0, warn: 1, info: 2 })[y.severity])[0];
+      overrides.push({
+        claimId: c.id,
+        vendor: (c.extracted?.vendor as string | undefined) ?? c.verdict?.extracted?.vendor ?? null,
+        amountMinor: c.amount_minor,
+        agent: c.decision,
+        human,
+        topReason: top ? top.code : null,
+        at,
+      });
+    }
+  }
+  return { decided, agreed, agreementPct: decided ? Math.round((agreed / decided) * 100) : null, autoPaid, overrides: overrides.sort((x, y) => y.at.localeCompare(x.at)).slice(0, 10) };
 }
 
 export function isPaused(club: ClubRow, chain: ChainClubState | null): boolean {
@@ -156,6 +239,7 @@ export function publicClub(club: ClubRow, chain: ChainClubState | null, isAdmin:
       : club.policy_json,
     paused: isPaused(club, chain),
     created_at: club.created_at,
+    event: club.event_url ? { url: club.event_url, stats: club.event_stats, fetchedAt: club.event_stats_at } : null,
     ...(isAdmin ? { invite_code: club.invite_code } : {}),
   };
 }
@@ -187,7 +271,7 @@ export function totalsOf(claims: ClaimRow[], events: EventRow[], chain: ChainClu
 }
 
 export async function buildClubDetail(store: Store, club: ClubRow, viewerWallet: string | null): Promise<ClubDetail> {
-  const [claims, events, members] = await Promise.all([store.listClaims(club.id), store.listEvents(club.id, 300), store.listMembers(club.id)]);
+  const [claims, events, members] = await Promise.all([store.listClaims(club.id), store.listEvents(club.id, 1000), store.listMembers(club.id)]);
   const chain = await readClubChain(club, (club.policy_json.categories ?? []).map((c) => c.id));
   const me = viewerWallet ? members.find((m) => m.wallet === viewerWallet) ?? null : null;
   const role = roleOf(club, viewerWallet, me);
@@ -225,12 +309,20 @@ export async function buildClubDetail(store: Store, club: ClubRow, viewerWallet:
       pending: members.filter((m) => m.status === "pending").length,
     },
     totals: totalsOf(claims, events, chain),
+    trust: trustSummary(claims, events),
     viewer,
   };
   if (role === "admin") {
     detail.staffMembers = members
       .filter((m) => m.status !== "removed")
-      .map((m) => ({ wallet: m.wallet, payout: m.payout, display_name: m.display_name, status: m.status, member_pda: m.member_pda }));
+      .map((m) => ({
+        wallet: m.wallet,
+        payout: m.payout,
+        display_name: m.display_name,
+        status: m.status,
+        member_pda: m.member_pda,
+        payoutKind: events.some((e) => e.kind === "member_requested" && e.data.wallet === m.wallet && e.data.payout === m.payout && e.data.payout_kind === "pollar") ? ("pollar" as const) : ("wallet" as const),
+      }));
   }
   return detail;
 }

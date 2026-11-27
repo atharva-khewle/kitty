@@ -1,4 +1,4 @@
-import type { ClaimRow, ClubRow, EventRow, MemberRow, MemberStatus, PolicyJson, Stats } from "@/lib/types";
+import type { ClaimRow, ClubRow, EventRow, EventStatsDTO, MemberRow, MemberStatus, PolicyJson, Stats } from "@/lib/types";
 
 /** The agent package's DuplicateStore (CONTRACT section 6), backed by whichever store is active. */
 export interface DuplicateStore {
@@ -11,16 +11,7 @@ export interface DuplicateStore {
   ): Promise<{ amountMinor: number; vendor?: string; date?: string }[]>;
 }
 
-export interface NewClub {
-  onchain_id: number | null;
-  pda: string | null;
-  name: string;
-  mint: string | null;
-  admin_wallet: string;
-  agent_wallet: string | null;
-  policy_text: string | null;
-  policy_json: PolicyJson;
-}
+export type NewClub = Omit<ClubRow, "id" | "invite_code" | "created_at" | "event_url" | "event_stats" | "event_stats_at">;
 
 export interface NewClaim {
   club_id: string;
@@ -60,8 +51,11 @@ export interface Store {
   getClubByInvite(code: string): Promise<ClubRow | null>;
   createClub(input: NewClub): Promise<ClubRow>;
   updateClubPolicy(id: string, policy: PolicyJson): Promise<void>;
+  updateClubEvent(id: string, ev: { url: string | null; stats: EventStatsDTO | null; at: string | null }): Promise<void>;
   listClubs(limit?: number): Promise<ClubRow[]>;
 
+  /** every club this wallet belongs to (any status except removed) */
+  listMemberships(wallet: string): Promise<{ member: MemberRow; club: ClubRow }[]>;
   getMember(clubId: string, wallet: string): Promise<MemberRow | null>;
   listMembers(clubId: string): Promise<MemberRow[]>;
   upsertMember(input: UpsertMember): Promise<MemberRow>;

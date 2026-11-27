@@ -3,6 +3,7 @@
 import { Cat } from "lucide-react";
 import Link from "next/link";
 import { useAppConfig, useStats } from "@/lib/api";
+import { useKittyWallet } from "@/lib/wallet/context";
 import { Badge } from "./ui";
 import { WalletMenu } from "./wallet-menu";
 
@@ -38,6 +39,7 @@ export function Header() {
   const stats = useStats();
   const cfg = useAppConfig();
   const demoId = stats?.featuredClubId ?? cfg?.demoClubId ?? null;
+  const wallet = useKittyWallet();
   return (
     <header className="sticky top-0 z-40 border-b border-border bg-bg/85 backdrop-blur">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4">
@@ -60,6 +62,11 @@ export function Header() {
             {demoId ? (
               <Link href={`/c/${demoId}`} className="hover:text-fg">
                 Dashboard
+              </Link>
+            ) : null}
+            {wallet.address ? (
+              <Link href="/me" className="hover:text-fg">
+                My payouts
               </Link>
             ) : null}
           </nav>
