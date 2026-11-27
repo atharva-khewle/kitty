@@ -1,0 +1,172 @@
+import type { ReactNode } from 'react'
+import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View, type TextInputProps } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+
+// Small design system for Kitty, built on Uniwind (Tailwind classes) like the template.
+
+export function Screen({
+  children,
+  refreshControl,
+  padTop = true,
+}: {
+  children: ReactNode
+  refreshControl?: React.ReactElement<any>
+  padTop?: boolean
+}) {
+  const insets = useSafeAreaInsets()
+  return (
+    <ScrollView
+      className="flex-1 bg-gray-50 dark:bg-black"
+      contentContainerClassName="px-4"
+      contentContainerStyle={{ paddingTop: padTop ? insets.top + 16 : 12, paddingBottom: insets.bottom + 32 }}
+      keyboardShouldPersistTaps="handled"
+      refreshControl={refreshControl}
+    >
+      {children}
+    </ScrollView>
+  )
+}
+
+export function Title({ children, sub }: { children: ReactNode; sub?: ReactNode }) {
+  return (
+    <View className="mb-4">
+      <Text className="text-3xl font-extrabold tracking-tight text-gray-900 dark:text-white">{children}</Text>
+      {sub ? <Text className="mt-1 text-sm text-gray-500 dark:text-gray-400">{sub}</Text> : null}
+    </View>
+  )
+}
+
+export function SectionLabel({ children }: { children: ReactNode }) {
+  return (
+    <Text className="mb-2 mt-5 text-xs font-bold uppercase tracking-widest text-gray-500 dark:text-gray-400">
+      {children}
+    </Text>
+  )
+}
+
+export function Card({
+  children,
+  tone = 'default',
+}: {
+  children: ReactNode
+  tone?: 'default' | 'warn' | 'good' | 'bad'
+}) {
+  const border =
+    tone === 'warn'
+      ? 'border-amber-300 dark:border-amber-700'
+      : tone === 'good'
+        ? 'border-emerald-300 dark:border-emerald-700'
+        : tone === 'bad'
+          ? 'border-red-300 dark:border-red-800'
+          : 'border-gray-200 dark:border-gray-800'
+  return <View className={`mb-3 rounded-2xl border bg-white p-4 dark:bg-gray-900 ${border}`}>{children}</View>
+}
+
+type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'ghost'
+
+export function Button({
+  label,
+  onPress,
+  variant = 'primary',
+  disabled,
+  loading,
+  small,
+}: {
+  label: string
+  onPress: () => void
+  variant?: ButtonVariant
+  disabled?: boolean
+  loading?: boolean
+  small?: boolean
+}) {
+  const bg =
+    variant === 'primary'
+      ? 'bg-amber-500 active:bg-amber-600'
+      : variant === 'danger'
+        ? 'bg-red-600 active:bg-red-700'
+        : variant === 'secondary'
+          ? 'bg-gray-200 active:bg-gray-300 dark:bg-gray-800 dark:active:bg-gray-700'
+          : 'bg-transparent'
+  const fg =
+    variant === 'primary' || variant === 'danger'
+      ? 'text-white'
+      : variant === 'secondary'
+        ? 'text-gray-900 dark:text-white'
+        : 'text-amber-600 dark:text-amber-400'
+  const off = disabled || loading
+  return (
+    <Pressable
+      accessibilityRole="button"
+      disabled={off}
+      onPress={onPress}
+      className={`flex-row items-center justify-center rounded-xl ${small ? 'px-4 py-2' : 'px-6 py-3.5'} ${bg} ${off ? 'opacity-50' : ''}`}
+    >
+      {loading ? (
+        <ActivityIndicator color={variant === 'primary' || variant === 'danger' ? '#fff' : '#d97706'} />
+      ) : null}
+      <Text className={`${loading ? 'ml-2' : ''} ${small ? 'text-sm' : 'text-base'} font-bold ${fg}`}>{label}</Text>
+    </Pressable>
+  )
+}
+
+type Tone = 'green' | 'amber' | 'red' | 'blue' | 'gray'
+
+export function Badge({ label, tone = 'gray' }: { label: string; tone?: Tone }) {
+  const cls: Record<Tone, string> = {
+    green: 'bg-emerald-100 dark:bg-emerald-900',
+    amber: 'bg-amber-100 dark:bg-amber-900',
+    red: 'bg-red-100 dark:bg-red-900',
+    blue: 'bg-sky-100 dark:bg-sky-900',
+    gray: 'bg-gray-200 dark:bg-gray-800',
+  }
+  const txt: Record<Tone, string> = {
+    green: 'text-emerald-800 dark:text-emerald-200',
+    amber: 'text-amber-800 dark:text-amber-200',
+    red: 'text-red-800 dark:text-red-200',
+    blue: 'text-sky-800 dark:text-sky-200',
+    gray: 'text-gray-700 dark:text-gray-300',
+  }
+  return (
+    <View className={`self-start rounded-full px-2.5 py-1 ${cls[tone]}`}>
+      <Text className={`text-xs font-bold ${txt[tone]}`}>{label}</Text>
+    </View>
+  )
+}
+
+export function Chip({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      className={`mb-2 mr-2 rounded-full border px-4 py-2 ${
+        selected ? 'border-amber-500 bg-amber-500' : 'border-gray-300 bg-white dark:border-gray-700 dark:bg-gray-900'
+      }`}
+    >
+      <Text className={`text-sm font-semibold ${selected ? 'text-white' : 'text-gray-800 dark:text-gray-200'}`}>
+        {label}
+      </Text>
+    </Pressable>
+  )
+}
+
+export function Field({ label, hint, ...props }: TextInputProps & { label: string; hint?: string }) {
+  return (
+    <View className="mb-4">
+      <Text className="mb-1.5 text-sm font-semibold text-gray-700 dark:text-gray-300">{label}</Text>
+      <TextInput
+        placeholderTextColor="#9ca3af"
+        className="rounded-xl border border-gray-300 bg-white px-4 py-3 text-base text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-white"
+        {...props}
+      />
+      {hint ? <Text className="mt-1 text-xs text-gray-500 dark:text-gray-400">{hint}</Text> : null}
+    </View>
+  )
+}
+
+export function ErrorText({ children }: { children: ReactNode }) {
+  if (!children) return null
+  return <Text className="my-2 text-sm text-red-600 dark:text-red-400">{children}</Text>
+}
+
+export function Muted({ children }: { children: ReactNode }) {
+  return <Text className="text-sm text-gray-500 dark:text-gray-400">{children}</Text>
+}

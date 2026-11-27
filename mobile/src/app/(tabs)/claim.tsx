@@ -1,0 +1,361 @@
+import { CameraView, useCameraPermissions } from 'expo-camera'
+import * as ImagePicker from 'expo-image-picker'
+import { useFocusEffect, useRouter } from 'expo-router'
+import { useCallback, useMemo, useRef, useState } from 'react'
+import { ActivityIndicator, Image, Text, View } from 'react-native'
+import { Button, Card, Chip, ErrorText, Field, Muted, Screen, SectionLabel, Title } from '../../components/ui'
+import { VerdictCard } from '../../components/verdict-card'
+import { useClub } from '../../features/club/club-provider'
+import { useKittyConfig } from '../../features/config/config-provider'
+import { useClubRole } from '../../features/club/use-club-query'
+import { useSession } from '../../features/session/session-provider'
+import { requestUploadUrl, submitClaim, uploadReceipt, type SubmitClaimResult } from '../../kitty/api'
+import { formatUsdc, parseUsdc } from '../../kitty/format'
+
+type Photo = { uri: string; mime: string }
+type Phase = 'idle' | 'working' | 'done'
+type StepRow = { id: string; label: string; status: 'running' | 'done' | 'failed'; detail?: string }
+
+// Server pipeline step keys (agent) -> what the member reads.
+const STEP_LABELS: Record<string, string> = {
+  ingest: 'Reading the receipt file',
+  extract: 'Extracting vendor, date and total',
+  validate: 'Validating the numbers',
+  fx: 'Converting currency',
+  checks: "Checking duplicates and your club's rules",
+  decide: 'Making the decision',
+  hash: 'Sealing the verdict',
+  chain: 'Recording on-chain',
+  'chain (simulated)': 'Recording (simulated, no chain)',
+}
+
+export default function ClaimScreen() {
+  const { club, clubQuery, wallet } = useClubRole()
+  const router = useRouter()
+  const { setClubRef } = useClub()
+  const { sessionToken, getAuth } = useSession()
+  const { supabase } = useKittyConfig()
+  const [permission, requestPermission] = useCameraPermissions()
+  const cameraRef = useRef<CameraView>(null)
+  const [cameraReady, setCameraReady] = useState(false)
+  const [focused, setFocused] = useState(true)
+  useFocusEffect(
+    useCallback(() => {
+      setFocused(true)
+      return () => setFocused(false)
+    }, []),
+  )
+
+  const [photo, setPhoto] = useState<Photo | null>(null)
+  const [categoryId, setCategoryId] = useState<number | null>(null)
+  const [amount, setAmount] = useState('')
+  const [note, setNote] = useState('')
+  const [phase, setPhase] = useState<Phase>('idle')
+  const [steps, setSteps] = useState<StepRow[]>([])
+  const [error, setError] = useState<string | null>(null)
+  const [result, setResult] = useState<SubmitClaimResult | null>(null)
+
+  const budgets = club?.budgets ?? []
+  const selected = budgets.find((b) => b.categoryId === (categoryId ?? budgets[0]?.categoryId))
+  const effectiveCategory = selected?.categoryId ?? null
+  const amountMinor = parseUsdc(amount)
+  const remaining = selected ? selected.capMinor - selected.spentMinor : null
+  const busy = phase === 'working'
+  const canSubmit = !!photo && !!club && effectiveCategory !== null && amountMinor !== null && !!wallet && !busy
+
+  // The claim as the club view now shows it (status / tx links keep updating), enriched with the
+  // verdict summary that only the submit response carries.
+  const shown = useMemo(() => {
+    if (!result) return null
+    const fromClub = club?.claims.find((c) => c.id === result.claimId)
+    const base = fromClub ?? result.claim
+    if (!base) return null
+    return base.verdict && !base.verdict.summary && result.summary
+      ? { ...base, verdict: { ...base.verdict, summary: result.summary } }
+      : base
+  }, [club, result])
+
+  function upsertStep(id: string, label: string, status: StepRow['status'], detail?: string) {
+    setSteps((prev) => {
+      const next = [...prev]
+      const i = next.findIndex((s) => s.id === id)
+      const row = { id, label, status, detail }
+      if (i >= 0) next[i] = row
+      else next.push(row)
+      return next
+    })
+  }
+
+  async function snap() {
+    try {
+      const pic = await cameraRef.current?.takePictureAsync({ quality: 0.6, exif: false })
+      if (pic) setPhoto({ uri: pic.uri, mime: pic.format === 'png' ? 'image/png' : 'image/jpeg' })
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+
+  async function pickFromGallery() {
+    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7 })
+    if (res.canceled || !res.assets[0]) return
+    const a = res.assets[0]
+    setPhoto({ uri: a.uri, mime: a.mimeType?.startsWith('image/') ? a.mimeType : 'image/jpeg' })
+  }
+
+  async function submit() {
+    if (!photo || !club || effectiveCategory === null || amountMinor === null) return
+    setError(null)
+    setResult(null)
+    setSteps([])
+    setPhase('working')
+    const ext = photo.mime === 'image/png' ? 'png' : 'jpg'
+    try {
+      // 1. Wallet sign-in. With a live session this is instant; otherwise the wallet opens once (MWA signMessages).
+      upsertStep('auth', sessionToken ? 'Signed in with your wallet' : 'Approve sign-in in your wallet', 'running')
+      const auth = await getAuth()
+      upsertStep('auth', 'Signed in with your wallet', 'done')
+
+      // 2. Receipt photo straight to private storage via a signed upload URL.
+      upsertStep('upload', 'Uploading the receipt photo', 'running')
+      const target = await requestUploadUrl(auth, { clubId: club.id, contentType: photo.mime })
+      await uploadReceipt(target, photo.uri, photo.mime, supabase?.anonKey)
+      upsertStep('upload', 'Receipt uploaded', 'done')
+
+      // 3. File the claim: the server streams the AI pipeline, then returns the verdict.
+      const res = await submitClaim(
+        auth,
+        {
+          clubId: club.id,
+          amountMinor: Number(amountMinor),
+          categoryId: effectiveCategory,
+          note: note.trim(),
+          filePath: target.path,
+          filename: `receipt.${ext}`,
+          mimeType: photo.mime,
+        },
+        {
+          onStep: (s) => upsertStep(`srv-${s.key}`, STEP_LABELS[s.key] ?? s.key, s.status, s.detail),
+        },
+      )
+      setResult(res)
+      setPhase('done')
+      void clubQuery.refetch()
+    } catch (e) {
+      const msg = (e as Error).message
+      setSteps((prev) => prev.map((s) => (s.status === 'running' ? { ...s, status: 'failed' } : s)))
+      setError(/cancel|declin|reject/i.test(msg) ? 'Request was declined in the wallet' : msg)
+      setPhase('idle')
+    }
+  }
+
+  function reset() {
+    setPhoto(null)
+    setAmount('')
+    setNote('')
+    setResult(null)
+    setSteps([])
+    setError(null)
+    setPhase('idle')
+  }
+
+  // ------------------------------------------------------------------------------------------
+  if (clubQuery.isLoading && !club) {
+    return (
+      <Screen>
+        <ActivityIndicator color="#f59e0b" />
+      </Screen>
+    )
+  }
+  if (clubQuery.isError && !club) {
+    return (
+      <Screen>
+        <Title>Claim</Title>
+        <Card tone="bad">
+          <Text className="font-bold text-gray-900 dark:text-white">Cannot load the club</Text>
+          <ErrorText>{(clubQuery.error as Error | null)?.message}</ErrorText>
+          <Button label="Retry" onPress={() => void clubQuery.refetch()} />
+          <View className="mt-2">
+            <Button
+              label="Choose another club"
+              variant="secondary"
+              onPress={() => {
+                setClubRef(null)
+                router.replace('/club')
+              }}
+            />
+          </View>
+        </Card>
+      </Screen>
+    )
+  }
+  if (!club) return null
+
+  return (
+    <Screen>
+      <Title sub={club.name}>File a claim</Title>
+
+      {sessionToken && club.viewerRole === 'none' ? (
+        <Card tone="warn">
+          <Text className="font-semibold text-gray-900 dark:text-white">You are not a member of this club yet</Text>
+          <Muted>
+            Join with the club&apos;s invite link (kitty://join/CODE) and wait for the admin to approve you. You can
+            still look around.
+          </Muted>
+        </Card>
+      ) : null}
+
+      {phase === 'done' && result ? (
+        <>
+          {shown ? (
+            <VerdictCard
+              claim={shown}
+              categoryName={budgets.find((b) => b.categoryId === shown.categoryId)?.name}
+              extractorMock={result.extractorMock}
+            />
+          ) : null}
+          <Card tone={result.outcome === 'paid' ? 'good' : result.outcome === 'rejected_duplicate' ? 'bad' : 'default'}>
+            <Text className="text-base font-bold text-gray-900 dark:text-white">
+              {result.outcome === 'paid'
+                ? 'Paid automatically'
+                : result.outcome === 'rejected_duplicate'
+                  ? 'Rejected: this receipt was already filed'
+                  : `Waiting for approvers (${result.threshold || 1} signature${result.threshold === 1 ? '' : 's'} needed)`}
+            </Text>
+            <Muted>
+              {result.outcome === 'awaiting_approvals'
+                ? 'Approvers were notified. Watch the Activity tab for the payout.'
+                : result.outcome === 'paid'
+                  ? 'The AI approved it and it was within the auto-pay limit.'
+                  : 'Duplicate receipts are blocked on-chain across all clubs.'}
+            </Muted>
+          </Card>
+          <Button label="File another claim" variant="secondary" onPress={reset} />
+        </>
+      ) : (
+        <>
+          {/* 1. Receipt photo */}
+          {photo ? (
+            <View>
+              <Image
+                source={{ uri: photo.uri }}
+                style={{ width: '100%', aspectRatio: 3 / 4, borderRadius: 16 }}
+                resizeMode="cover"
+              />
+              <View className="mt-3">
+                <Button label="Retake" variant="secondary" small disabled={busy} onPress={() => setPhoto(null)} />
+              </View>
+            </View>
+          ) : !permission ? (
+            <ActivityIndicator color="#f59e0b" />
+          ) : !permission.granted ? (
+            <Card>
+              <Text className="mb-1 text-base font-bold text-gray-900 dark:text-white">Camera access</Text>
+              <Muted>Kitty needs the camera to photograph the paper receipt.</Muted>
+              <View className="mt-3">
+                <Button label="Allow camera" onPress={() => void requestPermission()} />
+              </View>
+            </Card>
+          ) : focused ? (
+            <View
+              style={{
+                width: '100%',
+                aspectRatio: 3 / 4,
+                borderRadius: 16,
+                overflow: 'hidden',
+                backgroundColor: '#000',
+              }}
+            >
+              <CameraView
+                ref={cameraRef}
+                style={{ flex: 1 }}
+                facing="back"
+                onCameraReady={() => setCameraReady(true)}
+              />
+              <View pointerEvents="none" className="absolute left-0 right-0 top-3 items-center">
+                <Text className="rounded-full bg-black/60 px-3 py-1 text-xs font-semibold text-white">
+                  Fit the whole receipt in the frame
+                </Text>
+              </View>
+            </View>
+          ) : null}
+
+          {!photo ? (
+            <View className="mt-3 flex-row gap-3">
+              <View className="flex-1">
+                <Button
+                  label="Snap receipt"
+                  disabled={!permission?.granted || !cameraReady}
+                  onPress={() => void snap()}
+                />
+              </View>
+              <View className="flex-1">
+                <Button label="Gallery" variant="secondary" onPress={() => void pickFromGallery()} />
+              </View>
+            </View>
+          ) : null}
+
+          {/* 2. Details */}
+          <SectionLabel>Category</SectionLabel>
+          {budgets.length === 0 ? (
+            <Muted>This club has no budget categories yet. Ask the admin to set one.</Muted>
+          ) : (
+            <View className="flex-row flex-wrap">
+              {budgets.map((b) => (
+                <Chip
+                  key={b.categoryId}
+                  label={b.name}
+                  selected={b.categoryId === effectiveCategory}
+                  onPress={() => setCategoryId(b.categoryId)}
+                />
+              ))}
+            </View>
+          )}
+          {remaining !== null ? <Muted>Left in this budget: {formatUsdc(remaining)} USDC</Muted> : null}
+
+          <SectionLabel>Amount</SectionLabel>
+          <Field
+            label="Amount to claim (USDC)"
+            value={amount}
+            onChangeText={setAmount}
+            keyboardType="decimal-pad"
+            placeholder="0.00"
+            hint="The AI checks this is not more than the receipt total."
+          />
+          <Field
+            label="Note (optional)"
+            value={note}
+            onChangeText={setNote}
+            placeholder="What was this for?"
+            multiline
+          />
+
+          {steps.length > 0 ? (
+            <Card>
+              {steps.map((s) => (
+                <View key={s.id} className="mb-1.5 flex-row items-start">
+                  <Text className="w-6 text-base">{s.status === 'done' ? '✓' : s.status === 'failed' ? '✕' : '•'}</Text>
+                  <View className="flex-1">
+                    <Text
+                      className={`text-sm ${s.status === 'running' ? 'font-semibold text-gray-900 dark:text-white' : 'text-gray-600 dark:text-gray-400'}`}
+                    >
+                      {s.label}
+                    </Text>
+                    {s.detail ? <Text className="text-xs text-gray-500 dark:text-gray-400">{s.detail}</Text> : null}
+                  </View>
+                </View>
+              ))}
+            </Card>
+          ) : null}
+          <ErrorText>{error}</ErrorText>
+          <Button label="Submit claim" loading={busy} disabled={!canSubmit} onPress={() => void submit()} />
+          <View className="mt-2">
+            <Muted>
+              Your wallet signs a short message to prove it is you (once per hour). No funds move and nothing is
+              charged.
+            </Muted>
+          </View>
+        </>
+      )}
+    </Screen>
+  )
+}

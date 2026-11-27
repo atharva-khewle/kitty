@@ -1,0 +1,358 @@
+import { useMutation } from '@tanstack/react-query'
+import { openURL } from 'expo-linking'
+import { useState } from 'react'
+import { ActivityIndicator, Image, Pressable, RefreshControl, Text, View } from 'react-native'
+import { Badge, Button, Card, Chip, ErrorText, Muted, Screen, SectionLabel, Title } from '../../components/ui'
+import { ReasonList, statusLabel, statusTone, TxLink } from '../../components/verdict-card'
+import { isLiveClaim, useDecision } from '../../features/approvals/use-decision'
+import { useKittyConfig } from '../../features/config/config-provider'
+import { useClubRole } from '../../features/club/use-club-query'
+import { useNetwork } from '../../features/network/use-network'
+import { SeekerBadge } from '../../features/seeker/use-seeker'
+import { useSession } from '../../features/session/session-provider'
+import { fetchReceiptUrl } from '../../kitty/api'
+import { formatUsdc, shortAddress, timeAgo } from '../../kitty/format'
+import { approvalCount, describeKittyError, hasApproved, REJECT_REASONS, useOnchainClaims } from '../../kitty/program'
+import { ACTIONABLE_STATUSES, type ClaimView } from '../../kitty/types'
+
+export default function ApprovalsScreen() {
+  const { wallet, club, clubQuery, onchain, approvers, threshold, paused, isApprover, isAdmin } = useClubRole()
+  const { chainLive } = useKittyConfig()
+  const { sessionToken, signIn } = useSession()
+  const { getExplorerUrl } = useNetwork()
+  const decision = useDecision()
+  const [rejectingId, setRejectingId] = useState<string | null>(null)
+  const [reasonCode, setReasonCode] = useState<number>(REJECT_REASONS[0].code)
+
+  const claims = club?.claims ?? []
+  const actionable = claims.filter((c) => ACTIONABLE_STATUSES.includes(c.status))
+  const checking = claims.filter((c) => c.status === 'Submitted')
+  const decided = claims.filter((c) => c.status === 'Paid' || c.status === 'Rejected').slice(0, 5)
+  const ids = actionable.flatMap((c) => (c.onchainClaimId !== null && !c.simulated ? [c.onchainClaimId] : []))
+  const onchainClaims = useOnchainClaims(club?.onchainId, ids)
+  const onchainClub = onchain.data?.club
+
+  const busyClaimId = decision.isPending ? decision.variables?.claim.id : undefined
+  const result = decision.data
+
+  const signInMutation = useMutation({ mutationFn: signIn })
+
+  if (clubQuery.isLoading && !club) {
+    return (
+      <Screen>
+        <ActivityIndicator color="#f59e0b" />
+      </Screen>
+    )
+  }
+
+  return (
+    <Screen
+      refreshControl={
+        <RefreshControl
+          refreshing={clubQuery.isRefetching}
+          onRefresh={() => void clubQuery.refetch()}
+          tintColor="#f59e0b"
+        />
+      }
+    >
+      <Title
+        sub={
+          threshold
+            ? `${threshold} of ${approvers.length} approver${approvers.length === 1 ? '' : 's'} must sign to pay`
+            : (club?.name ?? '')
+        }
+      >
+        Approvals
+      </Title>
+      <View className="mb-3 flex-row flex-wrap items-center gap-2">
+        <Badge
+          tone={isApprover ? 'green' : 'gray'}
+          label={isApprover ? 'You are an approver' : isAdmin ? 'You are the admin' : 'View only'}
+        />
+        <SeekerBadge wallet={wallet} isApprover={isApprover} />
+        {paused ? <Badge tone="red" label="Club paused" /> : null}
+        <Badge tone={chainLive ? 'blue' : 'amber'} label={chainLive ? 'On-chain' : 'Simulated chain'} />
+      </View>
+
+      {!sessionToken ? (
+        <Card tone="warn">
+          <Text className="font-semibold text-gray-900 dark:text-white">Sign in to see member names and receipts</Text>
+          <Muted>One wallet signature, valid for an hour. It does not move funds.</Muted>
+          <View className="mt-3">
+            <Button
+              label="Sign in with wallet"
+              small
+              loading={signInMutation.isPending}
+              onPress={() => signInMutation.mutate()}
+            />
+          </View>
+          {signInMutation.error ? <ErrorText>{describeKittyError(signInMutation.error)}</ErrorText> : null}
+        </Card>
+      ) : null}
+      {sessionToken && !isApprover && !isAdmin ? (
+        <Card>
+          <Muted>
+            This wallet ({shortAddress(wallet)}) is not an approver of {club?.name}. You can follow claims here but not
+            sign them.
+          </Muted>
+        </Card>
+      ) : null}
+
+      {result ? (
+        <Card tone={result.synced ? 'good' : 'warn'}>
+          <Text className="font-semibold text-gray-900 dark:text-white">
+            {result.live ? 'Signed in your wallet and confirmed on-chain' : 'Recorded (simulated mode, no transaction)'}
+          </Text>
+          {!result.synced ? (
+            <Muted>The dashboard sync did not go through; it will catch up from the chain.</Muted>
+          ) : null}
+          <TxLink label="View" signature={result.txSig} />
+        </Card>
+      ) : null}
+      {decision.error ? <ErrorText>{describeKittyError(decision.error)}</ErrorText> : null}
+
+      <SectionLabel>Needs a decision ({actionable.length})</SectionLabel>
+      {actionable.length === 0 ? <Muted>Nothing waiting. New claims appear here within a few seconds.</Muted> : null}
+      {actionable.map((claim) => {
+        const oc =
+          claim.onchainClaimId !== null ? onchainClaims.data?.get(claim.onchainClaimId.toString())?.claim : undefined
+        const have = onchainClub && oc ? approvalCount(onchainClub, oc) : claim.approvedBy.length
+        const mine =
+          !!wallet &&
+          (claim.approvedBy.includes(wallet) || !!(onchainClub && oc && hasApproved(onchainClub, oc, wallet)))
+        const own = !!wallet && claim.memberWallet === wallet
+        const live = isLiveClaim(chainLive, claim, club?.onchainId)
+        const canAct = (isApprover || isAdmin) && !!club
+        const canApprove = isApprover && canAct && !mine && !own && !paused
+        const category = club?.budgets.find((b) => b.categoryId === claim.categoryId)?.name
+        const thisBusy = busyClaimId === claim.id
+        return (
+          <ClaimCard
+            key={claim.id}
+            claim={claim}
+            category={category}
+            approvals={have}
+            threshold={threshold}
+            mine={mine}
+            canViewReceipt={claim.hasFile}
+          >
+            {canAct ? (
+              rejectingId === claim.id ? (
+                <View>
+                  <Text className="mb-2 text-sm font-semibold text-gray-700 dark:text-gray-300">Reason</Text>
+                  <View className="flex-row flex-wrap">
+                    {REJECT_REASONS.map((r) => (
+                      <Chip
+                        key={r.code}
+                        label={r.label}
+                        selected={reasonCode === r.code}
+                        onPress={() => setReasonCode(r.code)}
+                      />
+                    ))}
+                  </View>
+                  <View className="mt-1 flex-row gap-3">
+                    <View className="flex-1">
+                      <Button label="Cancel" variant="secondary" small onPress={() => setRejectingId(null)} />
+                    </View>
+                    <View className="flex-1">
+                      <Button
+                        label={live ? 'Reject and sign' : 'Reject'}
+                        variant="danger"
+                        small
+                        loading={thisBusy && decision.variables?.action === 'reject'}
+                        disabled={decision.isPending}
+                        onPress={() =>
+                          decision.mutate(
+                            { claim, clubOnchainId: club?.onchainId ?? null, action: 'reject', reasonCode },
+                            { onSuccess: () => setRejectingId(null) },
+                          )
+                        }
+                      />
+                    </View>
+                  </View>
+                </View>
+              ) : (
+                <View>
+                  <View className="flex-row gap-3">
+                    <View className="flex-1">
+                      <Button
+                        label={mine ? 'You approved' : live ? 'Approve and sign' : 'Approve'}
+                        loading={thisBusy && decision.variables?.action === 'approve'}
+                        disabled={!canApprove || decision.isPending}
+                        onPress={() =>
+                          decision.mutate({ claim, clubOnchainId: club?.onchainId ?? null, action: 'approve' })
+                        }
+                      />
+                    </View>
+                    <View className="flex-1">
+                      <Button
+                        label="Reject"
+                        variant="secondary"
+                        disabled={decision.isPending}
+                        onPress={() => setRejectingId(claim.id)}
+                      />
+                    </View>
+                  </View>
+                  {own ? <Muted>This is your own claim: another approver has to decide.</Muted> : null}
+                  {paused ? <Muted>Club is paused: payouts are blocked until it is resumed.</Muted> : null}
+                  <Text className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+                    {live
+                      ? 'One tap, one wallet signature (Mobile Wallet Adapter). The vault pays when enough approvers sign.'
+                      : 'Simulated mode: the server records the decision, no transaction is sent.'}
+                  </Text>
+                </View>
+              )
+            ) : null}
+          </ClaimCard>
+        )
+      })}
+
+      {checking.length > 0 ? (
+        <>
+          <SectionLabel>AI is checking ({checking.length})</SectionLabel>
+          {checking.map((c) => (
+            <Card key={c.id}>
+              <View className="flex-row items-center justify-between">
+                <Text className="font-semibold text-gray-900 dark:text-white">
+                  {formatUsdc(c.amountMinor)} USDC {c.memberName ? `- ${c.memberName}` : ''}
+                </Text>
+                <Badge tone="gray" label="Checking" />
+              </View>
+              <Muted>Appears above once the AI has a verdict.</Muted>
+            </Card>
+          ))}
+        </>
+      ) : null}
+
+      {decided.length > 0 ? (
+        <>
+          <SectionLabel>Recently decided</SectionLabel>
+          {decided.map((c) => (
+            <Card key={c.id}>
+              <View className="flex-row items-center justify-between">
+                <Text className="font-semibold text-gray-900 dark:text-white">
+                  {formatUsdc(c.amountMinor)} USDC {c.memberName ? `- ${c.memberName}` : ''}
+                </Text>
+                <Badge tone={statusTone(c.status)} label={c.status} />
+              </View>
+              <View className="flex-row">
+                <TxLink label="Payout" signature={c.txPay} />
+              </View>
+            </Card>
+          ))}
+        </>
+      ) : null}
+      {club?.pda ? (
+        <Pressable onPress={() => void openURL(getExplorerUrl(`address/${club.pda}`))} className="mt-4">
+          <Text className="text-center text-xs text-gray-500 underline dark:text-gray-400">
+            Club account on Explorer
+          </Text>
+        </Pressable>
+      ) : null}
+    </Screen>
+  )
+}
+
+function ClaimCard({
+  claim,
+  category,
+  approvals,
+  threshold,
+  mine,
+  canViewReceipt,
+  children,
+}: {
+  claim: ClaimView
+  category?: string
+  approvals: number
+  threshold?: number
+  mine: boolean
+  canViewReceipt: boolean
+  children?: React.ReactNode
+}) {
+  const { getAuth } = useSession()
+  const v = claim.verdict
+  const receipt = useMutation({
+    mutationFn: async () => {
+      const url = await fetchReceiptUrl(await getAuth(), claim.id)
+      if (!url) throw new Error('No receipt file for this claim')
+      return url
+    },
+  })
+
+  return (
+    <Card tone={claim.status === 'AgentFlagged' ? 'warn' : 'default'}>
+      <View className="flex-row items-start justify-between">
+        <View className="flex-1 pr-2">
+          <Text className="text-xl font-extrabold text-gray-900 dark:text-white">
+            {formatUsdc(claim.amountMinor)} USDC
+          </Text>
+          <Text className="text-sm text-gray-600 dark:text-gray-400">
+            {claim.memberName ?? (claim.memberWallet ? shortAddress(claim.memberWallet) : 'A member')}
+            {category ? ` - ${category}` : ''} {claim.createdAt ? `- ${timeAgo(claim.createdAt)}` : ''}
+          </Text>
+          {claim.vendor ? (
+            <Text className="text-sm text-gray-600 dark:text-gray-400">Vendor: {claim.vendor}</Text>
+          ) : null}
+        </View>
+        <Badge tone={statusTone(claim.status)} label={claim.status === 'AgentFlagged' ? 'AI flagged' : 'AI approved'} />
+      </View>
+
+      {claim.note ? <Text className="mt-2 text-sm text-gray-800 dark:text-gray-200">{`"${claim.note}"`}</Text> : null}
+
+      {canViewReceipt ? (
+        receipt.data ? (
+          <Pressable onPress={() => void openURL(receipt.data)} className="mt-3">
+            <Image
+              source={{ uri: receipt.data }}
+              style={{ width: '100%', height: 200, borderRadius: 12 }}
+              resizeMode="cover"
+            />
+            <Text className="mt-1 text-xs text-gray-500 dark:text-gray-400">Tap to open the full receipt</Text>
+          </Pressable>
+        ) : (
+          <View className="mt-3">
+            <Button
+              label="Show receipt photo"
+              variant="secondary"
+              small
+              loading={receipt.isPending}
+              onPress={() => receipt.mutate()}
+            />
+            {receipt.error ? <ErrorText>{(receipt.error as Error).message}</ErrorText> : null}
+          </View>
+        )
+      ) : null}
+
+      <View className="mt-3">
+        <Text className="text-xs font-bold uppercase tracking-widest text-gray-500 dark:text-gray-400">AI check</Text>
+        {v ? (
+          <>
+            <Text className="mt-1 text-sm text-gray-900 dark:text-white">
+              {v.decision === 'approve' ? 'Approve' : 'Flag for review'}
+              {v.riskScore !== null ? ` - risk ${v.riskScore}/100` : ''}
+            </Text>
+            {v.summary ? (
+              <Text className="mt-1 text-sm italic text-gray-700 dark:text-gray-300">{v.summary}</Text>
+            ) : null}
+            <ReasonList claim={claim} max={4} />
+          </>
+        ) : (
+          <Text className="mt-1 text-sm text-gray-500 dark:text-gray-400">{statusLabel(claim.status)}</Text>
+        )}
+      </View>
+
+      <Text className="mt-3 text-sm font-semibold text-gray-700 dark:text-gray-300">
+        Approvals: {approvals}
+        {threshold ? ` of ${threshold}` : ''}
+        {mine ? ' (including you)' : ''}
+      </Text>
+      {claim.simulated ? (
+        <Text className="mt-1 text-xs text-amber-700 dark:text-amber-400">
+          Simulated: no on-chain claim behind this one.
+        </Text>
+      ) : null}
+      <View className="mt-3">{children}</View>
+    </Card>
+  )
+}

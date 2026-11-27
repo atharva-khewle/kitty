@@ -1,0 +1,50 @@
+{
+  "expo": {
+    "name": "Kitty",
+    "slug": "kitty",
+    "scheme": "kitty",
+    "version": "0.1.0",
+    "userInterfaceStyle": "automatic",
+    "orientation": "portrait",
+    "web": {
+      "output": "static"
+    },
+    "android": {
+      "package": "app.kitty.club",
+      "permissions": ["android.permission.CAMERA", "android.permission.POST_NOTIFICATIONS"],
+      "blockedPermissions": ["android.permission.RECORD_AUDIO"]
+    },
+    "plugins": [
+      [
+        "expo-dev-client",
+        {
+          "showMenuAtLaunch": false,
+          "skipOnboarding": true
+        }
+      ],
+      "expo-router",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Kitty uses the camera so you can snap a paper receipt and file a claim.",
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Kitty lets you pick a receipt photo from your gallery."
+        }
+      ],
+      "expo-notifications",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ]
+    ]
+  }
+}
