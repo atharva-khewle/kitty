@@ -1,0 +1,4 @@
+# Official OtterSec Anchor 1.2.2 image (Rust + Solana CLI + Anchor) — used to build/test/deploy from Windows.
+# Usage (Git Bash): MSYS_NO_PATHCONV=1 docker run --rm --cpus=10 --memory=12g -v "$PWD:/work" -w /work quay.io/ottersec/anchor:v1.2.2 anchor build
+FROM quay.io/ottersec/anchor:v1.2.2
+WORKDIR /work
