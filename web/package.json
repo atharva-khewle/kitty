@@ -13,7 +13,8 @@
     "seed:local": "tsx scripts/seed-localnet.ts",
     "e2e:local": "tsx scripts/e2e-localnet.ts",
     "demo:reset": "tsx scripts/demo-reset.ts",
-    "demo:phone": "tsx scripts/demo-phone.ts"
+    "demo:phone": "tsx scripts/demo-phone.ts",
+    "demo:approve": "tsx scripts/demo-approve.ts"
   },
   "dependencies": {
     "@kitty/agent": "file:../agent",

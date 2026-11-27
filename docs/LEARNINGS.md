@@ -31,3 +31,4 @@
 - (A4) `expo/fetch` (not the global `fetch`) exposes a streaming `response.body` on React Native; use it for the `application/x-ndjson` claim pipeline and split lines on the 0x0A byte before UTF-8 decoding.
 - (A4) Uniwind/`expo-router` projects: `expo lint` includes React Compiler rules; `tabBarIcon` factories need a named function (`react/display-name`), and unescaped quotes in JSX text are errors.
 - Agave 4.x test validator in Docker on Windows needs `--security-opt seccomp=unconfined` (io_uring), `--bind-address <container ip>` (0.0.0.0 panics in gossip) and a ledger inside the container.
+- Emulator + Solana Mobile fakewallet on localnet: the wallet sends signed txs to ITS localhost:8899, so run `adb reverse tcp:8899 tcp:8899` (and 8900, 3000). Verified 28 Nov 04:29 IST: phone MWA approve_claim released a 120 USDC payout (2-of-2 with approver1 from the laptop via `npm run demo:approve`).

@@ -39,3 +39,4 @@
 | 28 Nov 03:20 | Watchdog: free RAM 3.2 GB | Docker WSL VM held 14 GB page cache after Rust builds | drop_caches in VM + stop Studio/pg_meta/inbucket → 10.6 GB free |
 | 28 Nov 03:25 | Gradle: "Unable to establish loopback connection" | JDK AF_UNIX selector in 8.3 temp path | TMP/TEMP + jdk.net.unixdomain.tmpdir inside repo |
 | 28 Nov 03:45 | ninja mkdir "No such file or directory" in nitro-modules/worklets | Windows MAX_PATH on CMake object dirs | build from a temporary `subst K:` drive (scripts/build-apk.sh) |
+| 28 Nov 04:28 | Phone approve failed silently (CancellationException in MWA sign_and_send) | logcat | fakewallet sends to emulator localhost:8899 → `adb reverse` ports; app should surface MWA errors (fix queued) |
