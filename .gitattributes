@@ -1,0 +1,9 @@
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.so binary
+*.apk binary
+*.jar binary
+*.bat text eol=crlf
+*.cmd text eol=crlf
