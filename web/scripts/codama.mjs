@@ -1,9 +1,8 @@
 // Renders idl/kitty.json (repo root, produced by `anchor build`) into web/src/generated/kitty with Codama.
 //   npm run codama
 //
-// Until the IDL exists the app uses the hand-written wrapper in src/lib/kitty-program.ts, whose function
-// names (getInitClubInstructionAsync, getSubmitClaimInstructionAsync, ...) mirror the generated builders.
-// To switch: run this script, then re-export the generated builders from src/lib/kitty-program.ts.
+// src/lib/kitty-program.ts is a thin facade over this generated client (builders, PDAs, account codecs), so re-run
+// this after every `anchor build` (the program build writes idl/kitty.json). src/generated is excluded from ESLint.
 import { createFromRoot } from "codama";
 import { rootNodeFromAnchor } from "@codama/nodes-from-anchor";
 import { renderVisitor } from "@codama/renderers-js";

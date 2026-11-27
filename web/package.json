@@ -8,7 +8,10 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "codama": "node scripts/codama.mjs"
+    "codama": "node scripts/codama.mjs",
+    "typecheck:scripts": "tsc --noEmit -p scripts",
+    "seed:local": "tsx scripts/seed-localnet.ts",
+    "e2e:local": "tsx scripts/e2e-localnet.ts"
   },
   "dependencies": {
     "@kitty/agent": "file:../agent",
@@ -38,6 +41,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "tailwindcss": "4.3.5",
+    "tsx": "^4.23.15",
     "typescript": "^5.9.0"
   }
 }

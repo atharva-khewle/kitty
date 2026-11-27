@@ -1,7 +1,6 @@
-// Here we export some useful types and functions for interacting with the Anchor program.
-import HelloWorldIDL from '../target/idl/hello_world.json'
+// Exports for the Kitty Anchor program: its IDL and the Codama-generated client (npm run kitty:idl).
+import KittyIDL from '../target/idl/kitty.json'
 
-// Re-export the generated IDL and type
-export { HelloWorldIDL }
+export { KittyIDL }
 
 export * from './client/js'

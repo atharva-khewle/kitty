@@ -1,0 +1,6 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "incremental": false, "plugins": [], "types": ["node"], "baseUrl": ".." },
+  "include": ["./**/*.ts", "../src/**/*.ts", "../src/**/*.tsx", "../next-env.d.ts"],
+  "exclude": ["../node_modules"]
+}

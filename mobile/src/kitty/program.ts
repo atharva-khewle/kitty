@@ -1,49 +1,29 @@
 // ALL on-chain code for the Kitty app lives in this file: program id, PDA derivation, account
 // decoding, instruction builders and the MWA sign-and-send flow.
 //
-// STATUS: written by hand against the program source (programs/kitty/src, Anchor 1.2.2) and
-// docs/CONTRACT.md section 1, using the same @solana/kit codecs Codama generates, so every
-// builder below can be swapped 1:1 for the generated one.
-//
-// TODO(codama): once idl/kitty.json exists run
-//   cp ../idl/kitty.json anchor/target/idl/kitty.json   (and point anchor/codama.mjs at it)
-//   npm run codama:js
-// then replace the "Accounts" and "Instruction builders" sections with
-//   import { fetchMaybeClub, fetchMaybeClaim, getApproveClaimInstructionAsync, getRejectClaimInstructionAsync } from '@project/anchor'
-// Everything else (PDA helpers for tokens, the send flow, the hooks) stays as is.
+// The account layouts, discriminators and instruction builders come from the Codama client rendered from
+// idl/kitty.json (npm run kitty:idl -> anchor/src/client/js/generated), so they cannot drift from the program.
+// This module adds what the IDL cannot express (Budget / Claim PDAs), the program-id override used by the app
+// and the tests, friendly error messages, the React hooks and the MWA send flow.
 
 import {
-  AccountRole,
-  addDecoderSizePrefix,
   address,
   appendTransactionMessageInstruction,
   assertIsTransactionMessageWithSingleSendingSigner,
   createTransactionMessage,
-  fixDecoderSize,
-  getAddressDecoder,
   getAddressEncoder,
-  getArrayDecoder,
   getBase58Decoder,
   getBase64Encoder,
-  getBooleanDecoder,
-  getBytesDecoder,
-  getI64Decoder,
   getProgramDerivedAddress,
-  getStructDecoder,
-  getU32Decoder,
-  getU64Decoder,
   getU64Encoder,
-  getU8Decoder,
-  getUtf8Decoder,
   pipe,
   setTransactionMessageFeePayerSigner,
   setTransactionMessageLifetimeUsingBlockhash,
   signAndSendTransactionMessageWithSigners,
   signature,
-  type AccountMeta,
-  type AccountSignerMeta,
   type Address,
   type Instruction,
+  type ReadonlyUint8Array,
   type Rpc,
   type SolanaRpcApi,
   type TransactionSigner,
@@ -53,12 +33,26 @@ import {
   getTimeoutPromise,
   waitForRecentTransactionConfirmationUntilTimeout,
 } from '@solana/transaction-confirmation'
-import { sha256 } from '@noble/hashes/sha2.js'
+import {
+  BUDGET_DISCRIMINATOR,
+  CLAIM_DISCRIMINATOR,
+  CLUB_DISCRIMINATOR,
+  findClubPda as generatedFindClubPda,
+  findMemberPda as generatedFindMemberPda,
+  findVaultPda as generatedFindVaultPda,
+  getApproveClaimInstructionAsync,
+  getBudgetDecoder,
+  getClaimDecoder,
+  getClubDecoder,
+  getRejectClaimInstruction,
+  type Budget,
+  type Claim,
+  type Club,
+} from '../../anchor/src/client/js'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMobileWallet } from '@wallet-ui/react-native-kit'
 import { AppState } from 'react-native'
 import { KITTY_PROGRAM_ID, POLL_INTERVAL_MS } from './config'
-import { utf8Encode } from './utf8'
 
 // ---------------------------------------------------------------------------------------------
 // Program id + well-known programs
@@ -97,26 +91,20 @@ export function getKittyProgramAddress(): Address {
 }
 
 // ---------------------------------------------------------------------------------------------
-// PDAs (CONTRACT section 1, seeds verified against programs/kitty/src/state.rs)
+// PDAs (CONTRACT section 1). Club / vault / member come from the generated client; Budget (seeded by an
+// instruction argument) and Claim (seeded by club.claim_count) are not in the IDL's PDA list.
 // ---------------------------------------------------------------------------------------------
 
 const u64le = (n: bigint | number) => getU64Encoder().encode(BigInt(n))
 const addr = (a: Address) => getAddressEncoder().encode(a)
+const programConfig = () => ({ programAddress: getKittyProgramAddress() })
 
 export async function findClubPda(clubId: bigint | number): Promise<Address> {
-  const [pda] = await getProgramDerivedAddress({
-    programAddress: getKittyProgramAddress(),
-    seeds: ['club', u64le(clubId)],
-  })
-  return pda
+  return (await generatedFindClubPda({ clubId }, programConfig()))[0]
 }
 
 export async function findVaultPda(club: Address): Promise<Address> {
-  const [pda] = await getProgramDerivedAddress({
-    programAddress: getKittyProgramAddress(),
-    seeds: ['vault', addr(club)],
-  })
-  return pda
+  return (await generatedFindVaultPda({ club }, programConfig()))[0]
 }
 
 export async function findBudgetPda(club: Address, categoryId: number): Promise<Address> {
@@ -128,11 +116,7 @@ export async function findBudgetPda(club: Address, categoryId: number): Promise<
 }
 
 export async function findMemberPda(club: Address, wallet: Address): Promise<Address> {
-  const [pda] = await getProgramDerivedAddress({
-    programAddress: getKittyProgramAddress(),
-    seeds: ['member', addr(club), addr(wallet)],
-  })
-  return pda
+  return (await generatedFindMemberPda({ club, wallet }, programConfig()))[0]
 }
 
 export async function findClaimPda(club: Address, claimId: bigint | number): Promise<Address> {
@@ -156,79 +140,24 @@ export async function findAssociatedTokenAddress(
 }
 
 // ---------------------------------------------------------------------------------------------
-// Accounts (Borsh layouts; field order is the Rust struct order)
+// Accounts (decoded with the generated codecs; the discriminator is checked here so a wrong account => null)
 // ---------------------------------------------------------------------------------------------
 
-const anchorDiscriminator = (prefix: 'account' | 'global', name: string): Uint8Array =>
-  sha256(utf8Encode(`${prefix}:${name}`)).slice(0, 8)
-
-const hash32 = () => fixDecoderSize(getBytesDecoder(), 32)
-const string32 = () => addDecoderSizePrefix(getUtf8Decoder(), getU32Decoder())
-
-const clubDecoder = getStructDecoder([
-  ['clubId', getU64Decoder()],
-  ['admin', getAddressDecoder()],
-  ['agent', getAddressDecoder()],
-  ['mint', getAddressDecoder()],
-  ['vault', getAddressDecoder()],
-  ['approvers', getArrayDecoder(getAddressDecoder())],
-  ['threshold', getU8Decoder()],
-  ['approverEpoch', getU32Decoder()],
-  ['autoPayLimit', getU64Decoder()],
-  ['paused', getBooleanDecoder()],
-  ['claimCount', getU64Decoder()],
-  ['memberCount', getU32Decoder()],
-  ['totalDeposited', getU64Decoder()],
-  ['totalPaid', getU64Decoder()],
-  ['name', string32()],
-  ['bump', getU8Decoder()],
-  ['vaultBump', getU8Decoder()],
-])
-
-const budgetDecoder = getStructDecoder([
-  ['club', getAddressDecoder()],
-  ['categoryId', getU8Decoder()],
-  ['name', string32()],
-  ['cap', getU64Decoder()],
-  ['spent', getU64Decoder()],
-  ['periodStart', getI64Decoder()],
-  ['periodSecs', getI64Decoder()],
-  ['bump', getU8Decoder()],
-])
-
-const claimDecoder = getStructDecoder([
-  ['club', getAddressDecoder()],
-  ['claimId', getU64Decoder()],
-  ['member', getAddressDecoder()],
-  ['payee', getAddressDecoder()],
-  ['submitter', getAddressDecoder()],
-  ['amount', getU64Decoder()],
-  ['categoryId', getU8Decoder()],
-  ['receiptHash', hash32()],
-  ['fingerprint', hash32()],
-  ['verdictHash', hash32()],
-  ['riskScore', getU8Decoder()],
-  ['status', getU8Decoder()],
-  ['approvals', getU8Decoder()],
-  ['approvalEpoch', getU32Decoder()],
-  ['createdAt', getI64Decoder()],
-  ['decidedAt', getI64Decoder()],
-  ['paidAt', getI64Decoder()],
-  ['bump', getU8Decoder()],
-])
-
-export type ClubAccount = ReturnType<typeof clubDecoder.decode>
-export type BudgetAccount = ReturnType<typeof budgetDecoder.decode>
-export type ClaimAccountRaw = ReturnType<typeof claimDecoder.decode>
+export type ClubAccount = Club
+export type BudgetAccount = Budget
+export type ClaimAccountRaw = Claim
 
 export const CLAIM_STATUSES = ['Submitted', 'AgentApproved', 'AgentFlagged', 'Paid', 'Rejected'] as const
 export type OnchainClaimStatus = (typeof CLAIM_STATUSES)[number]
 export type ClaimAccount = Omit<ClaimAccountRaw, 'status'> & { status: OnchainClaimStatus }
 
-function decodeAnchorAccount<T>(name: string, decoder: { decode: (b: Uint8Array) => T }, data: Uint8Array): T | null {
-  const disc = anchorDiscriminator('account', name)
-  if (data.length < 8 || disc.some((b, i) => data[i] !== b)) return null
-  return decoder.decode(data.subarray(8))
+function decodeAnchorAccount<T>(
+  discriminator: ReadonlyUint8Array,
+  decoder: { decode: (b: Uint8Array) => T },
+  data: Uint8Array,
+): T | null {
+  if (data.length < 8 || discriminator.some((b, i) => data[i] !== b)) return null
+  return decoder.decode(data)
 }
 
 type Rpcs = Rpc<SolanaRpcApi>
@@ -241,12 +170,12 @@ async function fetchAccountBytes(rpc: Rpcs, account: Address): Promise<Uint8Arra
 
 export async function fetchClub(rpc: Rpcs, clubAddress: Address): Promise<ClubAccount | null> {
   const bytes = await fetchAccountBytes(rpc, clubAddress)
-  return bytes ? decodeAnchorAccount('Club', clubDecoder, bytes) : null
+  return bytes ? decodeAnchorAccount(CLUB_DISCRIMINATOR, getClubDecoder(), bytes) : null
 }
 
 export async function fetchBudget(rpc: Rpcs, budgetAddress: Address): Promise<BudgetAccount | null> {
   const bytes = await fetchAccountBytes(rpc, budgetAddress)
-  return bytes ? decodeAnchorAccount('Budget', budgetDecoder, bytes) : null
+  return bytes ? decodeAnchorAccount(BUDGET_DISCRIMINATOR, getBudgetDecoder(), bytes) : null
 }
 
 function toClaim(raw: ClaimAccountRaw): ClaimAccount {
@@ -255,7 +184,7 @@ function toClaim(raw: ClaimAccountRaw): ClaimAccount {
 
 export async function fetchClaim(rpc: Rpcs, claimAddress: Address): Promise<ClaimAccount | null> {
   const bytes = await fetchAccountBytes(rpc, claimAddress)
-  const raw = bytes ? decodeAnchorAccount('Claim', claimDecoder, bytes) : null
+  const raw = bytes ? decodeAnchorAccount(CLAIM_DISCRIMINATOR, getClaimDecoder(), bytes) : null
   return raw ? toClaim(raw) : null
 }
 
@@ -273,7 +202,11 @@ export async function fetchClaimsByIds(
     const { value } = await rpc.getMultipleAccounts(chunk, { encoding: 'base64' }).send()
     value.forEach((acc, j) => {
       if (!acc) return
-      const raw = decodeAnchorAccount('Claim', claimDecoder, new Uint8Array(getBase64Encoder().encode(acc.data[0])))
+      const raw = decodeAnchorAccount(
+        CLAIM_DISCRIMINATOR,
+        getClaimDecoder(),
+        new Uint8Array(getBase64Encoder().encode(acc.data[0])),
+      )
       if (raw) out.set(raw.claimId.toString(), { address: chunk[j], claim: toClaim(raw) })
     })
   }
@@ -308,18 +241,8 @@ export function approvalCount(
 }
 
 // ---------------------------------------------------------------------------------------------
-// Instruction builders
+// Instruction builders (generated builders + the accounts the IDL cannot derive)
 // ---------------------------------------------------------------------------------------------
-
-function signerMeta(signer: TransactionSigner, writable: boolean): AccountSignerMeta {
-  return {
-    address: signer.address,
-    role: writable ? AccountRole.WRITABLE_SIGNER : AccountRole.READONLY_SIGNER,
-    signer,
-  }
-}
-const writable = (a: Address): AccountMeta => ({ address: a, role: AccountRole.WRITABLE })
-const readonly = (a: Address): AccountMeta => ({ address: a, role: AccountRole.READONLY })
 
 /** Reason codes for `reject_claim(reason_code u8)`. The program stores the code verbatim (event only). */
 export const REJECT_REASONS = [
@@ -336,17 +259,14 @@ async function tokenProgramOf(rpc: Rpcs, mint: Address): Promise<Address> {
 }
 
 /**
- * approve_claim(). Account order = programs/kitty/src/instructions/approve_claim.rs:
- * approver(mut,signer), club(mut), claim(mut), budget(mut), mint, vault(mut), payee,
- * payee_ata(mut), token_program, associated_token_program, system_program.
- * The payee comes from the Claim account (fixed at submission), never from the UI.
+ * approve_claim(). The payee comes from the Claim account (fixed at submission), never from the UI; the
+ * budget, vault and payee ATA are derived from the on-chain Club / Claim accounts.
  */
 export async function buildApproveClaimInstruction(
   rpc: Rpcs,
   approver: TransactionSigner,
   args: { clubId: bigint; claimId: bigint },
 ): Promise<Instruction> {
-  const programAddress = getKittyProgramAddress()
   const clubAddress = await findClubPda(args.clubId)
   const club = await fetchClub(rpc, clubAddress)
   if (!club) throw new Error(`Club ${args.clubId} not found on-chain (wrong cluster or program id?)`)
@@ -354,45 +274,37 @@ export async function buildApproveClaimInstruction(
   const claim = await fetchClaim(rpc, claimAddress)
   if (!claim) throw new Error(`Claim ${args.claimId} not found on-chain`)
 
-  const budgetAddress = await findBudgetPda(clubAddress, claim.categoryId)
+  const budget = await findBudgetPda(clubAddress, claim.categoryId)
   const tokenProgram = await tokenProgramOf(rpc, club.mint)
   const payeeAta = await findAssociatedTokenAddress(claim.payee, club.mint, tokenProgram)
 
-  return {
-    programAddress,
-    accounts: [
-      signerMeta(approver, true),
-      writable(clubAddress),
-      writable(claimAddress),
-      writable(budgetAddress),
-      readonly(club.mint),
-      writable(club.vault),
-      readonly(claim.payee),
-      writable(payeeAta),
-      readonly(tokenProgram),
-      readonly(ASSOCIATED_TOKEN_PROGRAM),
-      readonly(SYSTEM_PROGRAM),
-    ],
-    data: anchorDiscriminator('global', 'approve_claim'),
-  }
+  return getApproveClaimInstructionAsync(
+    {
+      approver,
+      club: clubAddress,
+      claim: claimAddress,
+      budget,
+      mint: club.mint,
+      vault: club.vault,
+      payee: claim.payee,
+      payeeAta,
+      tokenProgram,
+    },
+    programConfig(),
+  )
 }
 
-/** reject_claim(reason_code u8). Accounts: signer, club, claim(mut). Signer = approver or admin. */
+/** reject_claim(reason_code u8). Signer = approver or admin. */
 export async function buildRejectClaimInstruction(
   signer: TransactionSigner,
   args: { clubId: bigint; claimId: bigint; reasonCode: number },
 ): Promise<Instruction> {
-  const programAddress = getKittyProgramAddress()
   const clubAddress = await findClubPda(args.clubId)
   const claimAddress = await findClaimPda(clubAddress, args.claimId)
-  const data = new Uint8Array(9)
-  data.set(anchorDiscriminator('global', 'reject_claim'), 0)
-  data[8] = args.reasonCode & 0xff
-  return {
-    programAddress,
-    accounts: [signerMeta(signer, false), readonly(clubAddress), writable(claimAddress)],
-    data,
-  }
+  return getRejectClaimInstruction(
+    { signer, club: clubAddress, claim: claimAddress, reasonCode: args.reasonCode & 0xff },
+    programConfig(),
+  )
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -416,6 +328,7 @@ const KITTY_ERRORS = [
   'Agent decision must be 0 (approve) or 1 (flag)',
   'Risk score must be 0..=100',
   'Token mint does not match the club mint',
+  'You cannot approve a claim filed for yourself',
 ]
 
 /** Turn a thrown error (kit SolanaError, wallet error, RPC error) into one readable sentence. */

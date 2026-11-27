@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Codama output (npm run codama): regenerated from idl/kitty.json, never edited by hand
+    "src/generated/**",
   ]),
 ]);
 

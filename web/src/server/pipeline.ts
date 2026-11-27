@@ -19,7 +19,7 @@ import {
   type TreasuryAnswer,
   type TreasuryData,
 } from "@kitty/agent";
-import { agentEnv } from "./env";
+import { agentEnv, isProduction } from "./env";
 
 export type { ClaimInput, ClubPolicy, CompiledPolicy, EventStats, PipelineResult, PipelineStep, SourceInput, TreasuryAnswer, TreasuryData };
 
@@ -47,6 +47,25 @@ export function agentMode(): "real" | "mock" {
   }
 }
 
+type Extractor = ReturnType<typeof createDeps>["extractor"];
+
+/**
+ * Mock mode only (dev/e2e): the mock extractor returns the same invoice for the same fixture name, so the keyed
+ * fingerprint is identical every time. A `~token` in the file name (e.g. `cafe-bill~a1b2.jpg`) is appended to
+ * the invoice number, which gives every run its own fingerprint (and its own on-chain ReceiptSeen account).
+ */
+function withMockNonce(inner: Extractor): Extractor {
+  return {
+    name: inner.name,
+    async extract(source, ctx) {
+      const res = await inner.extract(source, ctx);
+      const hint = source.kind === "url" ? source.url : source.filename;
+      const nonce = /~([a-z0-9]{2,24})/i.exec(hint ?? "")?.[1];
+      return nonce ? { ...res, receipt: { ...res.receipt, invoice_no: `${res.receipt.invoice_no ?? ""}-${nonce}` } } : res;
+    },
+  };
+}
+
 export async function runClaimPipeline(args: {
   source: SourceInput;
   claim: ClaimInput;
@@ -57,6 +76,7 @@ export async function runClaimPipeline(args: {
   forceMock?: boolean;
 }): Promise<PipelineResult> {
   const deps = createDeps(args.forceMock ? {} : agentEnv(), args.store);
+  if (deps.extractor.name === "mock" && !isProduction()) deps.extractor = withMockNonce(deps.extractor);
   if (args.onStep) deps.onStep = args.onStep;
   return runPipeline({ source: args.source, claim: args.claim, policy: args.policy }, deps);
 }

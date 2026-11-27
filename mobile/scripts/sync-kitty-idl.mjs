@@ -1,6 +1,8 @@
 // Copies the Kitty program IDL (written by the Anchor build to <repo>/idl/kitty.json) into the template's
-// codama location and regenerates the TypeScript client with the template's own `codama:js` script.
+// codama location and regenerates the TypeScript client (anchor/src/client/js/generated).
 //   npm run kitty:idl
+// Rendering uses scripts/codama-kitty.mjs (Codama's programmatic API) because the template's
+// `codama run js` CLI cannot load its config file on Windows.
 import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
@@ -30,5 +32,5 @@ export * from './client/js'
 `,
 )
 
-const run = spawnSync('npm', ['run', 'codama:js'], { cwd: root, stdio: 'inherit', shell: true })
+const run = spawnSync(process.execPath, [resolve(root, 'scripts/codama-kitty.mjs')], { cwd: root, stdio: 'inherit' })
 process.exit(run.status ?? 1)

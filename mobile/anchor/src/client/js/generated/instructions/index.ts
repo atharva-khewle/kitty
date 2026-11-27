@@ -6,5 +6,14 @@
  * @see https://github.com/codama-idl/codama
  */
 
-export * from './increment'
-export * from './initialize'
+export * from './addMember';
+export * from './agentAttest';
+export * from './approveClaim';
+export * from './deposit';
+export * from './initClub';
+export * from './rejectClaim';
+export * from './setBudget';
+export * from './setMemberActive';
+export * from './setPaused';
+export * from './setPolicy';
+export * from './submitClaim';

@@ -321,7 +321,7 @@ cp .env.example .env.local        # never commit .env.local
 npm run dev                       # http://localhost:3000
 ```
 
-For a live localnet run, fill in `AGENT_SECRET_KEY`, `NEXT_PUBLIC_KITTY_PROGRAM_ID`, `NEXT_PUBLIC_USDC_MINT` and `FINGERPRINT_KEY`, and add `ANTHROPIC_API_KEY` and `FIRECRAWL_API_KEY` for real extraction. The USDC mint and demo club come from a seed script, which is not in `scripts/` yet. `[TBD: seed script]`
+For a live localnet run, fill in `AGENT_SECRET_KEY`, `NEXT_PUBLIC_KITTY_PROGRAM_ID`, `NEXT_PUBLIC_USDC_MINT` and `FINGERPRINT_KEY`, and add `ANTHROPIC_API_KEY` and `FIRECRAWL_API_KEY` for real extraction. The test USDC mint, the demo club and those three variables come from `cd web && npm run seed:local` (needs the validator and `npx supabase start` running first); `npm run e2e:local` then checks the whole flow on the local chain. Step by step: [web/README.md](web/README.md#run-it-locally).
 
 **5. Android dev build.** Expo Go cannot run MWA, so use a development build on a device or an emulator with an MWA wallet. See [mobile/README.md](mobile/README.md).
 

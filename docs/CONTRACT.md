@@ -48,7 +48,7 @@ Payout helper (shared by attest + approve): roll budget period (`if period_secs 
 `ClubCreated, BudgetSet, MemberAdded, MemberUpdated, Deposited, ClaimSubmitted, ClaimAttested{decision, risk_score, verdict_hash, auto_paid}, ClaimApproved{approver, approvals}, ClaimPaid{amount, payee, via_auto: bool}, ClaimRejected{by, reason_code}, PolicyUpdated, PauseSet` — each carries `club` and `ts`.
 
 ### Errors (single `#[error_code]`)
-`Unauthorized, NotApprover, InvalidThreshold, TooManyApprovers, DuplicateApprover, NameTooLong, ClubPaused, InvalidAmount, MemberInactive, InvalidStatus, AlreadyApproved, BudgetExceeded, MathOverflow, InvalidDecision, InvalidRisk, WrongMint`
+`Unauthorized, NotApprover, InvalidThreshold, TooManyApprovers, DuplicateApprover, NameTooLong, ClubPaused, InvalidAmount, MemberInactive, InvalidStatus, AlreadyApproved, BudgetExceeded, MathOverflow, InvalidDecision, InvalidRisk, WrongMint, SelfApproval` (SelfApproval = 6016, invariant 9: an approver cannot approve a claim filed for themselves)
 
 ## 2. Off-chain hashes (agent ↔ chain)
 - `receipt_hash` = SHA-256 of the original uploaded bytes (for URLs: SHA-256 of the scraped markdown).

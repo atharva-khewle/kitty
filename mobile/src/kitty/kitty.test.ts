@@ -292,6 +292,7 @@ describe('on-chain decoding and instruction building', () => {
       'You already approved this claim',
     )
     expect(describeKittyError({ context: { code: 6006 } })).toBe('Club is paused')
+    expect(describeKittyError({ context: { code: 6016 } })).toBe('You cannot approve a claim filed for yourself')
     expect(describeKittyError(new Error('User declined the request'))).toBe('Request was declined in the wallet')
   })
 })
