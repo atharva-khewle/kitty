@@ -19,6 +19,12 @@ Kitty — AI-checked treasury & reimbursements for clubs / build stations / smal
 | M7 | Polish, demo data, real-user run, README, GIF, SUBMISSION.md, demo script | Haiku writers + orchestrator | 5 h | 29 Nov 07:30 (freeze) |
 | M8 | Clean verify (browser + APK), hand-off | orchestrator + user | 2 h | 29 Nov 09:30 |
 
+## Checkpoint 1 — 28 Nov 03:41 IST (T−31.8 h, ~92% of time left)
+Done (all local, committed): program + 38 LiteSVM tests (9 invariants); agent pipeline (318 tests); web app + 4 extras + Pollar seam; local Supabase (auth/storage/realtime/RLS verified); local validator; Codama clients; seed + **e2e 15/15 on the real local chain**; mobile phase 1 (tsc/tests/export green); README/SUBMISSION/DEMO drafts.
+In flight: APK (Windows MAX_PATH workarounds), emulator MWA test next.
+Gaps vs judging: (1) not deployed — devnet program + live link are track requirements → needs founder go-ahead; (2) real Claude/Firecrawl/Pollar runs need keys; (3) mobile UI never rendered on a device.
+Leaps considered: Solana Actions/blinks approvals (needs public URL → parked), direct vendor pay via Solana Pay (breaks invariant 1 without approvals → roadmap), sponsor-earmarked deposits (small, maybe polish).
+
 ## Now
 - 28 Nov 02:20 — user-approved extras (CONTRACT §7): AI-forged receipt shield (C2PA+EXIF), Ask-the-Treasury agent, cost per attendee (Firecrawl event page), agent trust score + burn-down. Agent-package parts → A2 now; web UI parts → A3 after its core pages pass `npm run build`.
 - 28 Nov 01:55 — user directive: local only, no deployment (see DECISIONS).

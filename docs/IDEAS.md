@@ -19,3 +19,11 @@
 | Ask-the-Treasury agent: NL questions over club spend, answers cite claim ids + tx links (Claude, read-only, data treated as untrusted) | 4 | 4 | 4 | 4 | 1.5 | 32 | **accepted** |
 | Cost per attendee: Firecrawl scrapes the club's Luma/event page (attendees, date) → proof page shows $/attendee per category | 4 | 4 | 4 | 4 | 1.5 | 32 | **accepted** (was parked) |
 | Agent trust score: agent-vs-human agreement %, override log, budget burn-down forecast | 3 | 2 | 5 | 4 | 1 | 45 | **accepted** (was parked) |
+
+### Checkpoint 1 (28 Nov 03:41 IST)
+| Idea | I | T | C | W | h | P | Status |
+|---|---|---|---|---|---|---|---|
+| Approve claims via Solana Actions/blinks (Telegram/X unfurl) | 4 | 3 | 3 | 5 | 3 | 12 | parked — needs a public URL (local-only directive) |
+| Direct vendor pay via Solana Pay QR (pre-approved spend, no reimbursement) | 5 | 3 | 2 | 5 | 4 | 6.5 | roadmap — must keep invariant 1 (requires approvals) |
+| Sponsor-earmarked deposits (deposit memo → per-sponsor proof view) | 3 | 2 | 4 | 3 | 1.5 | 21 | polish candidate |
+| Skip payee-ATA rent on non-paying attests (optional account) | 2 | 1 | 4 | 1 | 1 | 16 | roadmap note |
