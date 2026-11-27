@@ -1,0 +1,31 @@
+{
+  "generatedFor": "2026-11-27",
+  "synthetic": true,
+  "files": {
+    "cafe-bill.jpg": {
+      "sha256": "05b3071ebf119d81a07e798bcea2d2d483e4e43ffb3209cb19f1e6ab7f3f10bc",
+      "bytes": 64210,
+      "expectation": "approve: arithmetic correct (420 + 21 = 441), valid GSTIN, no blocked items"
+    },
+    "pizza-order.jpg": {
+      "sha256": "7a1ea2a0379813b40c1f9e60b0a1feee6a0bb105615fb74be8763e0f0fa1f8ca",
+      "bytes": 63792,
+      "expectation": "flag: ARITHMETIC_MISMATCH (items + tax = 43.71, printed 48.71)"
+    },
+    "bar-bill.jpg": {
+      "sha256": "2647f65ee3045907c021d44a63509aa8949208a6e8851ab1450780765b4140a3",
+      "bytes": 67104,
+      "expectation": "flag: BLOCKED_KEYWORD (beer) under an \"alcohol\" policy; arithmetic and GSTIN are fine"
+    },
+    "cafe-bill-synthetic-c2pa-ai.jpg": {
+      "sha256": "329e04bc66315d6b6b893581ae78defdebdec03caec84c8b17f28a1469540f81",
+      "bytes": 64739,
+      "expectation": "flag: AI_GENERATED_IMAGE (synthetic unsigned C2PA-like marker; manifest detected, signature not validated)"
+    },
+    "cafe-bill-c2pa-signed-synthetic.jpg": {
+      "sha256": "049101ff32d5488bc492c118526d4832fff51205546a07c29d54b43190e2d5f6",
+      "bytes": 156113,
+      "expectation": "flag: AI_GENERATED_IMAGE. REAL C2PA manifest signed by a throwaway SYNTHETIC test CA (claim signature valid, signer untrusted)"
+    }
+  }
+}

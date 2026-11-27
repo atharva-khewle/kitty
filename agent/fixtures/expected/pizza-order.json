@@ -1,0 +1,30 @@
+{
+  "synthetic": true,
+  "expectation": "flag: ARITHMETIC_MISMATCH (items + tax = 43.71, printed 48.71)",
+  "extracted": {
+    "vendor": "Slice Society Pizzeria",
+    "date": "2026-11-26",
+    "currency": "USD",
+    "total": 48.71,
+    "tax": 3.24,
+    "invoice_no": "ORD-88213",
+    "line_items": [
+      {
+        "description": "Large Pepperoni Pizza",
+        "qty": 2,
+        "amount": 29.98
+      },
+      {
+        "description": "Garlic Knots",
+        "qty": 1,
+        "amount": 5.49
+      },
+      {
+        "description": "Fountain Soda",
+        "qty": 2,
+        "amount": 5
+      }
+    ],
+    "gstin": null
+  }
+}

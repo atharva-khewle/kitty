@@ -1,0 +1,30 @@
+{
+  "synthetic": true,
+  "expectation": "flag: BLOCKED_KEYWORD (beer) under an \"alcohol\" policy; arithmetic and GSTIN are fine",
+  "extracted": {
+    "vendor": "The Hoppy Monk Taproom",
+    "date": "2026-11-24",
+    "currency": "INR",
+    "total": 1640.2,
+    "tax": 250.2,
+    "invoice_no": "HM-77120",
+    "line_items": [
+      {
+        "description": "Craft Beer Pint",
+        "qty": 3,
+        "amount": 1050
+      },
+      {
+        "description": "Peri Peri Fries",
+        "qty": 1,
+        "amount": 220
+      },
+      {
+        "description": "Masala Peanuts",
+        "qty": 1,
+        "amount": 120
+      }
+    ],
+    "gstin": "29AABCH5532M1ZA"
+  }
+}
