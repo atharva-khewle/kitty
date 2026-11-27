@@ -1,0 +1,14 @@
+[features]
+resolution = true
+skip-lint = false
+
+[programs.localnet]
+kitty = "3dCDekcf5PcjAxavNETX956yVPNL6RK5PRwyFEGEDxXt"
+
+[provider]
+cluster = "localnet"
+wallet = "keys/deployer.json"
+
+[scripts]
+# LiteSVM tests live in programs/kitty/tests and load target/deploy/kitty.so (run `anchor build` first).
+test = "cargo test -p kitty -- --test-threads=4"

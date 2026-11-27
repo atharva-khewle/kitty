@@ -15,7 +15,7 @@ KP="keys/kitty-program-keypair.json"
 
 case "${1:-up}" in
   up)
-    [ -f "$SO" ] || { echo "missing $SO — run: scripts/anchor.sh anchor build"; exit 1; }
+    [ -f "$SO" ] || { echo "missing $SO — run: bash docker/run.sh '\''anchor build'\''"; exit 1; }
     [ -f "$KP" ] || KP="target/deploy/kitty-keypair.json"
     docker rm -f "$NAME" >/dev/null 2>&1 || true
     PROGRAM_ID=$(MSYS_NO_PATHCONV=1 docker run --rm -v "$ROOT:/work" -w /work "$IMAGE" solana address -k "$KP")
