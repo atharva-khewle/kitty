@@ -1,0 +1,242 @@
+// Shared DTO / row types (snake_case rows mirror supabase/migrations/0001_init.sql; amounts are USDC base units).
+
+export type ClaimStatus = "processing" | "agent_approved" | "agent_flagged" | "paid" | "rejected" | "failed";
+export type SourceType = "photo" | "pdf" | "url";
+export type MemberStatus = "pending" | "active" | "removed";
+
+export interface PolicyCategory {
+  id: number;
+  name: string;
+  capMinor: number;
+  periodSecs: number;
+}
+
+export interface PolicyJson {
+  approvers: string[];
+  threshold: number;
+  autoPayLimitMinor: number;
+  categories: PolicyCategory[];
+  blockedKeywords?: string[];
+  dateWindowDays?: number;
+  homeCurrency?: string;
+  /** mirror of the on-chain pause flag; authoritative only in simulated mode */
+  paused?: boolean;
+}
+
+export interface ClubRow {
+  id: string;
+  onchain_id: number | null;
+  pda: string | null;
+  name: string;
+  mint: string | null;
+  admin_wallet: string;
+  agent_wallet: string | null;
+  policy_text: string | null;
+  policy_json: PolicyJson;
+  invite_code: string;
+  created_at: string;
+}
+
+export interface MemberRow {
+  id: string;
+  club_id: string;
+  wallet: string;
+  payout: string | null;
+  display_name: string | null;
+  email: string | null;
+  status: MemberStatus;
+  member_pda: string | null;
+  created_at: string;
+}
+
+export interface ClaimRow {
+  id: string;
+  club_id: string;
+  member_wallet: string;
+  onchain_claim_id: number | null;
+  claim_pda: string | null;
+  amount_minor: number;
+  category_id: number;
+  note: string | null;
+  source_type: SourceType;
+  source_url: string | null;
+  file_path: string | null;
+  receipt_hash: string | null;
+  fingerprint: string | null;
+  phash: string | null;
+  extracted: Record<string, unknown> | null;
+  verdict: Verdict | null;
+  verdict_hash: string | null;
+  risk_score: number | null;
+  decision: "approve" | "flag" | null;
+  status: ClaimStatus;
+  tx_submit: string | null;
+  tx_attest: string | null;
+  tx_pay: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EventRow {
+  id: number;
+  club_id: string;
+  claim_id: string | null;
+  kind: string;
+  data: Record<string, unknown>;
+  tx_sig: string | null;
+  created_at: string;
+}
+
+export interface VerdictReason {
+  code: string;
+  severity: "info" | "warn" | "block";
+  detail: string;
+}
+
+/** Agent verdict JSON (CONTRACT section 3). Loosely typed on the web side: the agent package owns the schema. */
+export interface Verdict {
+  version: number;
+  decision: "approve" | "flag";
+  risk_score: number;
+  reasons: VerdictReason[];
+  extracted?: {
+    vendor?: string;
+    date?: string;
+    currency?: string;
+    total?: number;
+    tax?: number;
+    invoice_no?: string;
+    line_items?: { description: string; qty?: number; amount: number }[];
+    gstin?: string | null;
+  };
+  fx?: { rate: number; source: string; total_usd: number };
+  checks?: Record<string, string>;
+  model?: string;
+  extractor?: string;
+  receipt_hash?: string;
+  fingerprint?: string;
+  created_at?: string;
+  [k: string]: unknown;
+}
+
+/** What anyone may see about a claim (mirrors the `public_claims` view + derived fields). */
+export interface PublicClaim {
+  id: string;
+  club_id: string;
+  onchain_claim_id: number | null;
+  claim_pda: string | null;
+  amount_minor: number;
+  category_id: number;
+  vendor: string | null;
+  receipt_date: string | null;
+  status: ClaimStatus;
+  decision: "approve" | "flag" | null;
+  risk_score: number | null;
+  verdict: Verdict | null;
+  verdict_hash: string | null;
+  receipt_hash: string | null;
+  tx_submit: string | null;
+  tx_attest: string | null;
+  tx_pay: string | null;
+  created_at: string;
+  /** approver wallets that approved (from the chain bitmap when live, otherwise from events) */
+  approved_by: string[];
+  /** true when no on-chain transaction backs this claim (chain steps were simulated) */
+  simulated: boolean;
+  /** only present for the claim's member, the club admin and approvers (authenticated) */
+  staff?: {
+    member_wallet: string;
+    member_name: string | null;
+    note: string | null;
+    has_file: boolean;
+    source_type: SourceType;
+    source_url: string | null;
+  };
+}
+
+export interface PublicClub {
+  id: string;
+  name: string;
+  onchain_id: number | null;
+  pda: string | null;
+  mint: string | null;
+  admin_wallet: string;
+  agent_wallet: string | null;
+  policy: PolicyJson;
+  paused: boolean;
+  created_at: string;
+  /** only for the club admin */
+  invite_code?: string;
+}
+
+export interface BudgetView {
+  categoryId: number;
+  name: string;
+  capMinor: number;
+  spentMinor: number;
+  periodSecs: number;
+  source: "onchain" | "derived";
+}
+
+export interface ClubTotals {
+  depositedMinor: number;
+  paidMinor: number;
+  vaultMinor: number;
+  pendingCount: number;
+  claimCount: number;
+  source: "onchain" | "derived";
+}
+
+export type Role = "admin" | "approver" | "member" | "none";
+
+export interface ClubDetail {
+  club: PublicClub;
+  budgets: BudgetView[];
+  claims: PublicClaim[];
+  events: EventRow[];
+  members: { total: number; active: number; pending: number };
+  /** only for the club admin */
+  staffMembers?: Pick<MemberRow, "wallet" | "payout" | "display_name" | "status" | "member_pda">[];
+  totals: ClubTotals;
+  viewer: { wallet: string | null; role: Role; /** active member (can file claims) */ member: boolean };
+}
+
+export interface AppConfig {
+  store: "memory" | "supabase";
+  /** program id + mint + agent key reachable: real transactions are built and sent */
+  chain: "live" | "simulated";
+  agent: "real" | "mock";
+  rpcUrl: string;
+  cluster: string;
+  programId: string | null;
+  usdcMint: string | null;
+  agentWallet: string | null;
+  supabase: { url: string; anonKey: string } | null;
+  devWalletsAvailable: boolean;
+  demoIdentitiesAvailable: boolean;
+  demoIdentities: { role: "admin" | "approver" | "member"; label: string; wallet: string }[];
+  demoClubId: string | null;
+  pollar: boolean;
+}
+
+export interface Stats {
+  clubs: number;
+  claims: number;
+  paidMinor: number;
+  paidCount: number;
+  flaggedCount: number;
+  featuredClubId: string | null;
+}
+
+/** Response of /api/policy/compile (the agent package's CompiledPolicy, as the wizard consumes it). */
+export interface CompiledPolicyDTO {
+  autoPayLimitMinor: number;
+  threshold: number;
+  categories: { name: string; capMinor: number; periodSecs: number; maxPerClaimMinor?: number; rules?: string }[];
+  blockedKeywords: string[];
+  dateWindowDays: number;
+  explanation: string;
+  warnings: string[];
+  source: "claude" | "mock-heuristic";
+  model: string;
+}

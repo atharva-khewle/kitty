@@ -1,0 +1,81 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light dark;
+  --bg: #faf9f6;
+  --fg: #17161a;
+  --muted: #6b6a72;
+  --card: #ffffff;
+  --card2: #f3f1ec;
+  --border: #e4e1d9;
+  --primary: #5b3df5;
+  --primary-fg: #ffffff;
+  --accent: #10b981;
+  --ok: #0f9d6b;
+  --warn: #b7791f;
+  --bad: #d03b3b;
+  --info: #3b6fd0;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d0e12;
+    --fg: #ecebf0;
+    --muted: #9a99a6;
+    --card: #15161c;
+    --card2: #1c1d25;
+    --border: #2a2b35;
+    --primary: #8b74ff;
+    --primary-fg: #0d0e12;
+    --accent: #2ee6a8;
+    --ok: #34d399;
+    --warn: #fbbf24;
+    --bad: #f87171;
+    --info: #7aa2ff;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-card: var(--card);
+  --color-card2: var(--card2);
+  --color-border: var(--border);
+  --color-primary: var(--primary);
+  --color-primary-fg: var(--primary-fg);
+  --color-accent: var(--accent);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --color-info: var(--info);
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+html,
+body {
+  background: var(--bg);
+  color: var(--fg);
+}
+
+body {
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: color-mix(in oklab, var(--primary) 30%, transparent);
+}
+
+.hero-glow {
+  background:
+    radial-gradient(60% 50% at 20% 0%, color-mix(in oklab, var(--primary) 22%, transparent), transparent 70%),
+    radial-gradient(50% 40% at 90% 10%, color-mix(in oklab, var(--accent) 18%, transparent), transparent 70%);
+}
+
+@keyframes kitty-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+.pulse-soft { animation: kitty-pulse 1.4s ease-in-out infinite; }
