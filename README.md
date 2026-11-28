@@ -492,7 +492,7 @@ KITTY_DOCKER_CPUS=4 KITTY_DOCKER_MEM=6g bash docker/run.sh "cargo test -p kitty 
 |---|---|
 | Deploy `kitty` to devnet and record the program ID | Done 29 Nov 2026: `3dCDekcf5PcjAxavNETX956yVPNL6RK5PRwyFEGEDxXt` |
 | Host the web app with a public URL, and connect a hosted Supabase project | Done: https://kitty-club-ashen.vercel.app (Vercel + Supabase Cloud, devnet) |
-| Publish a release APK and record its link (two APKs exist locally in `dist/`, debug-signed, git-ignored) | `[TBD: APK link, pending founder go-ahead]` |
+| Publish a release APK and record its link | Done: https://github.com/atharva-khewle/kitty/releases/download/v0.1.0-devnet/kitty-devnet-arm64-v8a.apk (devnet) |
 | Explorer links for one auto-pay, one approval and one rejected duplicate | `[TBD: explorer links, devnet only]` |
 | Demo video, 2:00 max | `[TBD: video link]` |
 

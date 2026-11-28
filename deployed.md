@@ -46,6 +46,11 @@ Devnet seed command (keys in gitignored `keys/devnet`, env in gitignored `web/.e
 cd web && KITTY_ALLOW_DEVNET=1 KITTY_ENV_FILE=.env.devnet KITTY_KEYS_DIR=keys/devnet KITTY_FUNDER_KEY=keys/deployer.json SOLANA_RPC_URL=https://api.devnet.solana.com npx tsx scripts/seed-localnet.ts
 ```
 
+## Android APK (devnet)
+
+- https://github.com/atharva-khewle/kitty/releases/download/v0.1.0-devnet/kitty-devnet-arm64-v8a.apk
+- arm64-v8a, debug-signed. JS bundle rebuilt with EXPO_PUBLIC_SOLANA_RPC_URL=https://api.devnet.solana.com and EXPO_PUBLIC_API_URL=https://kitty-club-ashen.vercel.app, swapped into the existing release APK (same native build, Hermes bytecode v99) and re-signed.
+
 ## Local stack (verified 29 Nov 2026)
 
 | Piece | Where | State |
@@ -59,7 +64,6 @@ cd web && KITTY_ALLOW_DEVNET=1 KITTY_ENV_FILE=.env.devnet KITTY_KEYS_DIR=keys/de
 
 ## Not deployed yet
 
-- Android APK pointed at devnet, plus a public download link.
 - Devnet explorer links for one auto-pay, one approval and one rejected duplicate.
 - Real AI receipt reading. It needs `ANTHROPIC_API_KEY`.
 
