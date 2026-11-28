@@ -1,15 +1,27 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <!-- Kitty: a cat-shaped piggy bank (the club's shared kitty) with a coin dropping into the slot. -->
-  <rect width="1024" height="1024" rx="224" fill="#5B3DF5"/>
+  <!-- Kitty: a cat-shaped piggy bank (the club's shared kitty) with a coin dropping into the slot. Black and gold. -->
+  <defs>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F3D98B"/>
+      <stop offset="0.45" stop-color="#D4AF37"/>
+      <stop offset="1" stop-color="#9C7A1E"/>
+    </linearGradient>
+    <linearGradient id="coin" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFF1C2"/>
+      <stop offset="1" stop-color="#D4AF37"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="224" fill="#0A0A0B"/>
+  <rect x="10" y="10" width="1004" height="1004" rx="216" fill="none" stroke="#D4AF37" stroke-opacity="0.35" stroke-width="12"/>
   <g id="glyph">
-    <path d="M292 500 L318 236 L478 372 Q512 364 546 372 L706 236 L732 500 Q770 560 760 620 Q740 790 512 800 Q284 790 264 620 Q254 560 292 500 Z" fill="#FFFFFF"/>
-    <rect x="446" y="420" width="132" height="26" rx="13" fill="#2A1F7A"/>
-    <circle cx="512" cy="330" r="74" fill="#F59E0B"/>
-    <circle cx="512" cy="330" r="50" fill="none" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="12"/>
-    <ellipse cx="420" cy="560" rx="32" ry="42" fill="#1F1A3D"/>
-    <ellipse cx="604" cy="560" rx="32" ry="42" fill="#1F1A3D"/>
-    <path d="M486 630 H538 L512 660 Z" fill="#F472B6"/>
-    <g stroke="#1F1A3D" stroke-width="14" stroke-linecap="round">
+    <path d="M292 500 L318 236 L478 372 Q512 364 546 372 L706 236 L732 500 Q770 560 760 620 Q740 790 512 800 Q284 790 264 620 Q254 560 292 500 Z" fill="url(#gold)"/>
+    <rect x="446" y="420" width="132" height="26" rx="13" fill="#0A0A0B"/>
+    <circle cx="512" cy="330" r="74" fill="url(#coin)"/>
+    <circle cx="512" cy="330" r="50" fill="none" stroke="#9C7A1E" stroke-opacity="0.6" stroke-width="12"/>
+    <ellipse cx="420" cy="560" rx="32" ry="42" fill="#0A0A0B"/>
+    <ellipse cx="604" cy="560" rx="32" ry="42" fill="#0A0A0B"/>
+    <path d="M486 630 H538 L512 660 Z" fill="#0A0A0B"/>
+    <g stroke="#0A0A0B" stroke-width="14" stroke-linecap="round">
       <path d="M318 628 L420 642"/>
       <path d="M318 682 L420 668"/>
       <path d="M706 628 L604 642"/>

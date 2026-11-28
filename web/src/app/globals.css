@@ -1,38 +1,45 @@
+/* MUI styles live in their own cascade layer (AppRouterCacheProvider enableCssLayer), between Tailwind's base and
+   utilities, so a Tailwind utility can still adjust an MUI component when needed. */
+@layer theme, base, mui, components, utilities;
 @import "tailwindcss";
 
-:root {
-  color-scheme: light dark;
-  --bg: #faf9f6;
-  --fg: #17161a;
-  --muted: #6b6a72;
-  --card: #ffffff;
-  --card2: #f3f1ec;
-  --border: #e4e1d9;
-  --primary: #5b3df5;
-  --primary-fg: #ffffff;
-  --accent: #10b981;
-  --ok: #0f9d6b;
-  --warn: #b7791f;
-  --bad: #d03b3b;
-  --info: #3b6fd0;
+/* Black and gold. Dark is the default (no class yet = dark); the `light` class on <html> switches. The same values
+   live in src/theme/theme.ts for MUI components. */
+:root,
+.dark {
+  color-scheme: dark;
+  --bg: #0a0a0b;
+  --fg: #f4efe3;
+  --muted: #a39e93;
+  --card: #121214;
+  --card2: #1a1a1d;
+  --border: #2a2620;
+  --primary: #d4af37;
+  --primary-fg: #0a0a0b;
+  --accent: #e6c766;
+  --gold: #d4af37;
+  --ok: #5bc48a;
+  --warn: #f0a030;
+  --bad: #e5675a;
+  --info: #7fa7e8;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0d0e12;
-    --fg: #ecebf0;
-    --muted: #9a99a6;
-    --card: #15161c;
-    --card2: #1c1d25;
-    --border: #2a2b35;
-    --primary: #8b74ff;
-    --primary-fg: #0d0e12;
-    --accent: #2ee6a8;
-    --ok: #34d399;
-    --warn: #fbbf24;
-    --bad: #f87171;
-    --info: #7aa2ff;
-  }
+.light {
+  color-scheme: light;
+  --bg: #faf7ef;
+  --fg: #121212;
+  --muted: #6b655a;
+  --card: #ffffff;
+  --card2: #f3eee2;
+  --border: #e7dfcc;
+  --primary: #0a0a0b;
+  --primary-fg: #e6c766;
+  --accent: #8f6f17;
+  --gold: #8f6f17;
+  --ok: #1e8a55;
+  --warn: #b26a00;
+  --bad: #c0392b;
+  --info: #2f6bc4;
 }
 
 @theme inline {
@@ -45,6 +52,7 @@
   --color-primary: var(--primary);
   --color-primary-fg: var(--primary-fg);
   --color-accent: var(--accent);
+  --color-gold: var(--gold);
   --color-ok: var(--ok);
   --color-warn: var(--warn);
   --color-bad: var(--bad);
@@ -65,13 +73,23 @@ body {
 }
 
 ::selection {
-  background: color-mix(in oklab, var(--primary) 30%, transparent);
+  background: color-mix(in oklab, var(--gold) 35%, transparent);
 }
 
 .hero-glow {
-  background:
-    radial-gradient(60% 50% at 20% 0%, color-mix(in oklab, var(--primary) 22%, transparent), transparent 70%),
-    radial-gradient(50% 40% at 90% 10%, color-mix(in oklab, var(--accent) 18%, transparent), transparent 70%);
+  background: radial-gradient(55% 60% at 50% 0%, color-mix(in oklab, var(--gold) 16%, transparent), transparent 72%);
+}
+
+.gold-text {
+  background: linear-gradient(100deg, #b8912c 0%, #e6c766 45%, #d4af37 70%, #a8862a 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.light .gold-text {
+  background: linear-gradient(100deg, #6f5410 0%, #a8862a 50%, #8f6f17 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
 }
 
 @keyframes kitty-pulse {
