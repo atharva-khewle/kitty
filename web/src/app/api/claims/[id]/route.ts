@@ -1,3 +1,4 @@
+import { appealOf } from "@/lib/appeal";
 import { authenticate } from "@/server/auth";
 import { HttpError, json, route } from "@/server/http";
 import { signedReceiptQuery } from "@/server/signing";
@@ -24,5 +25,6 @@ export const GET = route(async (req: Request, ctx: { params: Promise<{ id: strin
     : viaApi
       ? `/api/receipt-file?${signedReceiptQuery(claim.file_path, 300)}`
       : await store.signedReceiptUrl(claim.file_path, 300);
-  return json({ claim, receiptUrl });
+  const appeal = appealOf(claim.extracted);
+  return json({ claim: { ...claim, appeal }, receiptUrl, appeal });
 });

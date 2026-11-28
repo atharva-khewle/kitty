@@ -167,6 +167,23 @@ wallet's approval appears (approver, not yet approved) it posts a local `expo-no
 claim. The first load for a club only records a baseline, so old claims never flood the phone. Android 13+ asks for
 the notification permission on first use (Activity tab has Enable / Send test alert).
 
+## Appeals and fingerprint-gated approvals
+
+**Appeals.** When the AI flags a member's claim, the member can appeal once with a short plain-text note (1-280
+characters, control characters stripped; `src/kitty/appeal.ts`, same rule as the server). The Claim tab's result screen
+and the Activity tab ("Your flagged claims") show **Appeal this flag** on the member's own flagged claim
+(`POST /api/claims/<id>/appeal`, once, only while the claim waits for approvers). Approvers see "Member's appeal" on the
+claim card in Approvals, the feed shows "Member appealed the AI flag", and approvers get a local notification
+("A member appealed an AI flag", tapping it opens kitty://approve/<claimId>). The appeal text is private (kept on the
+claim, not in the public event); decisions go through the normal approve / reject flow.
+
+**Fingerprint before approving.** Before the app opens the wallet to sign `approve_claim` or `reject_claim`, it asks the
+device (`expo-local-authentication`: fingerprint, with the screen lock as the fallback). Activity > Security has the switch
+"Ask for fingerprint before approving" (default on, stored in AsyncStorage under `kitty.settings.askFingerprint`). A failed
+or cancelled check throws before anything else runs, so the wallet never opens (not even for the sign-in). A phone with no
+screen lock at all proceeds and the result card says so. The decision logic is pure and unit-tested
+(`src/kitty/approval-auth.ts`, `approval-auth.test.ts`). `expo-haptics` is not installed, so there is no haptic feedback.
+
 ## Program client (Codama)
 
 `src/kitty/program.ts` holds all on-chain code. It is hand-written with `@solana/kit` codecs against

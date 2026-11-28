@@ -15,6 +15,7 @@
     "test:sponsors": "tsx scripts/test-sponsors.ts",
     "sponsors:local": "tsx scripts/check-sponsors.ts",
     "whatif:local": "tsx scripts/check-whatif.ts",
+    "appeals:local": "tsx scripts/check-appeals.ts",
     "test:ledger-close": "tsx scripts/test-ledger-close.ts",
     "close:local": "tsx scripts/check-close.ts",
     "verify:bundle": "tsx scripts/verify-bundle.ts",

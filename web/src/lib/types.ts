@@ -168,6 +168,8 @@ export interface PublicClaim {
     source_type: SourceType;
     source_url: string | null;
   };
+  /** the member's appeal against the AI flag; only present for the member, the admin and approvers (null = none) */
+  appeal?: { note: string; at: string } | null;
 }
 
 export interface PublicClub {
@@ -308,6 +310,7 @@ export interface MeMembership {
     status: ClaimStatus;
     createdAt: string;
     txPay: string | null;
+    appeal: { note: string; at: string } | null;
     simulated: boolean;
     failure: PublicClaim["failure"];
   }[];

@@ -1,15 +1,16 @@
 "use client";
 
-import { Bot, ChevronDown, ChevronUp, Check, FileText, QrCode, X } from "lucide-react";
+import { Bot, ChevronDown, ChevronUp, Check, FileText, MessageSquareText, QrCode, X } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { useApi } from "@/lib/api";
+import { APPEAL_NOTE_MAX, appealNoteProblem, cleanAppealNote } from "@/lib/appeal";
 import type { ClaimRow, PublicClaim, VerdictReason } from "@/lib/types";
 import { formatUsdc } from "@/lib/usdc";
 import { AddrLink, CopyButton, HashChip, RiskChip, StatusChip, TxLink } from "./bits";
 import { ProvenanceBadge } from "./extras";
-import { Badge, Button, Card, Notice } from "./ui";
+import { Badge, Button, Card, Notice, Textarea } from "./ui";
 
 const SEV_TONE = { info: "neutral", warn: "warn", block: "bad" } as const;
 
@@ -89,6 +90,41 @@ function ApprovalBlink({ claimId }: { claimId: string }) {
   );
 }
 
+/** "Appeal this flag": the member's one short note to the approvers (the API allows it once, while the claim is pending). */
+export function AppealForm({ claimId, onDone }: { claimId: string; onDone?: (appeal: { note: string; at: string }) => void }) {
+  const api = useApi();
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const problem = note ? appealNoteProblem(note) : null;
+  async function send() {
+    const bad = appealNoteProblem(note);
+    if (bad) return toast.error(bad);
+    setBusy(true);
+    try {
+      await api.post(`/api/claims/${claimId}/appeal`, { note: cleanAppealNote(note) });
+      toast.success("Appeal sent to the approvers");
+      onDone?.({ note: cleanAppealNote(note), at: new Date().toISOString() });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not send the appeal");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="mt-3 space-y-2 rounded-xl border border-border px-3 py-3">
+      <div className="text-sm font-medium">Appeal this flag</div>
+      <p className="text-xs text-muted">Tell the approvers why this receipt is fine. You can appeal once; they still decide.</p>
+      <Textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={APPEAL_NOTE_MAX + 40} rows={3} placeholder="For example: it was the team dinner after the workshop, the organiser approved it." aria-label="Appeal note" />
+      <div className="flex items-center justify-between gap-2">
+        <span className={`text-xs ${problem ? "text-bad" : "text-muted"}`}>{problem ?? `${cleanAppealNote(note).length}/${APPEAL_NOTE_MAX}`}</span>
+        <Button size="sm" onClick={send} loading={busy} disabled={!note.trim() || Boolean(problem)}>
+          Send appeal
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export interface ClaimCardProps {
   claim: PublicClaim;
   categoryName: string;
@@ -96,13 +132,16 @@ export interface ClaimCardProps {
   viewer: { address: string | null; isApprover: boolean; isAdmin: boolean };
   busy: boolean;
   onDecide: (claim: PublicClaim, action: "approve" | "reject") => void;
+  /** after the member's appeal went through (the page refreshes its data) */
+  onAppealed?: () => void;
 }
 
-export function ClaimCard({ claim, categoryName, threshold, viewer, busy, onDecide }: ClaimCardProps) {
+export function ClaimCard({ claim, categoryName, threshold, viewer, busy, onDecide, onAppealed }: ClaimCardProps) {
   const api = useApi();
   const [open, setOpen] = useState(false);
   const [detail, setDetail] = useState<{ claim: ClaimRow; receiptUrl: string | null } | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
+  const [sentAppeal, setSentAppeal] = useState<{ note: string; at: string } | null>(null);
 
   const open_ = claim.status === "agent_approved" || claim.status === "agent_flagged";
   const mine = viewer.address && claim.staff?.member_wallet === viewer.address;
@@ -110,6 +149,8 @@ export function ClaimCard({ claim, categoryName, threshold, viewer, busy, onDeci
   const canApprove = open_ && viewer.isApprover && !alreadyApproved && !mine;
   const canReject = open_ && (viewer.isApprover || viewer.isAdmin);
   const reasons = claim.verdict?.reasons ?? [];
+  const appeal = claim.appeal ?? sentAppeal;
+  const canAppeal = claim.status === "agent_flagged" && Boolean(mine) && !appeal;
   const mock = claim.verdict?.extractor === "mock" || /mock/i.test(String(claim.verdict?.model ?? ""));
 
   async function toggle() {
@@ -170,6 +211,25 @@ export function ClaimCard({ claim, categoryName, threshold, viewer, busy, onDeci
             {!open && reasons.length > 2 ? <p className="mt-1 text-xs text-muted">+{reasons.length - 2} more</p> : null}
           </div>
         </div>
+      ) : null}
+
+      {appeal ? (
+        <div className="mt-3 flex items-start gap-2 rounded-xl bg-card2 px-3 py-2">
+          <MessageSquareText className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+          <div className="min-w-0 flex-1">
+            <div className="mb-1 text-xs font-medium text-muted">{mine ? "Your appeal" : "Member's appeal"}</div>
+            <p className="break-words text-sm">{appeal.note}</p>
+          </div>
+        </div>
+      ) : null}
+      {canAppeal ? (
+        <AppealForm
+          claimId={claim.id}
+          onDone={(a) => {
+            setSentAppeal(a);
+            onAppealed?.();
+          }}
+        />
       ) : null}
 
       <div className="mt-3 flex flex-wrap items-center gap-2">

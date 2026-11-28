@@ -512,6 +512,15 @@ export async function recordDecision(
   return normalizeClaim(res?.claim)
 }
 
+/** The member who filed a flagged claim appeals once, with a short note (the server cleans and re-checks it). */
+export async function appealClaim(auth: AuthContext, claimId: string, note: string): Promise<ClaimView | undefined> {
+  const res = (await signedJson(`/api/claims/${encodeURIComponent(claimId)}/appeal`, auth, { note })) as Record<
+    string,
+    unknown
+  >
+  return normalizeClaim(res?.claim)
+}
+
 /** Staff / owner only: a short-lived URL for the receipt image. */
 export async function fetchReceiptUrl(auth: AuthContext, claimId: string): Promise<string | null> {
   const headers = await authHeaders(auth, '')

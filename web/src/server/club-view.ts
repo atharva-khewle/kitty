@@ -2,6 +2,7 @@
  * Builds the API view of a club: budgets, claims, approvals, totals. Chain state wins when the program is live
  * and readable; otherwise values are derived from the store (and the UI says "derived" / "simulated").
  */
+import { appealOf } from "@/lib/appeal";
 import { popcount } from "@/lib/kitty-program";
 import type {
   BudgetView,
@@ -232,6 +233,7 @@ export function toPublicClaim(
       source_type: row.source_type,
       source_url: row.source_url,
     };
+    out.appeal = appealOf(row.extracted);
   }
   return out;
 }

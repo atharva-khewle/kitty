@@ -1,3 +1,4 @@
+import { appealOf } from "@/lib/appeal";
 import { authenticate } from "@/server/auth";
 import { failureOf } from "@/server/club-view";
 import { chainLive } from "@/server/env";
@@ -33,6 +34,7 @@ export const GET = route(async (req: Request) => {
         status: c.status,
         createdAt: c.created_at,
         txPay: c.tx_pay,
+        appeal: appealOf(c.extracted),
         failure: failureOf(c, events),
         simulated: c.status === "paid" && !c.tx_pay,
       })),

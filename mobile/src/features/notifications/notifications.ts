@@ -3,6 +3,7 @@ import * as Notifications from 'expo-notifications'
 import { AndroidImportance } from 'expo-notifications'
 import { useEffect, useRef } from 'react'
 import { Platform } from 'react-native'
+import { freshAppeals } from '../../kitty/appeal'
 import { formatUsdc } from '../../kitty/format'
 import { approvalNotificationData } from '../../kitty/links'
 import { hasApproved, useOnchainClaims } from '../../kitty/program'
@@ -70,6 +71,7 @@ const seenKey = (clubId: string) => `kitty.alerted.${clubId}`
  * The very first load for a club only records a baseline, so old claims never flood the user.
  */
 export function useApprovalAlerts() {
+  useAppealAlerts()
   const { wallet, club, onchain, isApprover } = useClubRole()
   const pending: ClaimView[] = (club?.claims ?? []).filter((c) => ACTIONABLE_STATUSES.includes(c.status))
   const ids = pending.flatMap((c) => (c.onchainClaimId !== null && !c.simulated ? [c.onchainClaimId] : []))
@@ -120,4 +122,54 @@ export function useApprovalAlerts() {
     // pending is derived from club each render; key on a stable signature instead.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clubId, wallet, isApprover, pending.map((c) => c.id + c.status).join(','), claims.data, onchain.data])
+}
+
+const seenAppealsKey = (clubId: string) => `kitty.alerted.appeals.${clubId}`
+
+/**
+ * Approvers also get a local notification when a member appeals an AI flag (an `appealed` event on a claim that is still
+ * open). Same rules as the approval alerts: event ids are remembered per club, the first load only records a baseline,
+ * and tapping the notification opens the claim (kitty://approve/<id>).
+ */
+function useAppealAlerts() {
+  const { wallet, club, isApprover } = useClubRole()
+  const seen = useRef<Set<string> | null>(null)
+  const clubId = club?.id
+  const appealedIds = (club?.events ?? [])
+    .filter((e) => e.kind === 'appealed')
+    .map((e) => e.id)
+    .join(',')
+
+  useEffect(() => {
+    if (!clubId || !wallet || !isApprover || !club) return
+    let cancelled = false
+    ;(async () => {
+      if (seen.current === null) {
+        const stored = await AsyncStorage.getItem(seenAppealsKey(clubId)).catch(() => null)
+        seen.current = new Set<string>(stored ? (JSON.parse(stored) as string[]) : [])
+        if (stored === null) {
+          appealedIds.split(',').forEach((id) => id && seen.current?.add(id))
+          await AsyncStorage.setItem(seenAppealsKey(clubId), JSON.stringify([...seen.current])).catch(() => {})
+          return
+        }
+      }
+      if (cancelled) return
+      const fresh = freshAppeals(club.events, club.claims, seen.current, wallet)
+      if (fresh.length === 0) return
+      fresh.forEach((f) => seen.current?.add(f.eventId))
+      await AsyncStorage.setItem(seenAppealsKey(clubId), JSON.stringify([...seen.current])).catch(() => {})
+      for (const { claim: c } of fresh.slice(0, 3)) {
+        await postLocalNotification(
+          'A member appealed an AI flag',
+          `${c.memberName ?? 'A member'} appealed ${formatUsdc(c.amountMinor)} USDC. Tap to review.`,
+          approvalNotificationData(c.id, clubId),
+        )
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+    // club is re-created each poll; key on the appealed event ids and the claim statuses instead.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clubId, wallet, isApprover, appealedIds, club?.claims.map((c) => c.id + c.status).join(',')])
 }

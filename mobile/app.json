@@ -50,7 +50,13 @@
           }
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Kitty asks it is you before you approve or reject a claim."
+        }
+      ]
     ]
   }
 }

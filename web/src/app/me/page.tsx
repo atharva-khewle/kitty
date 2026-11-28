@@ -5,6 +5,7 @@ import { Banknote, Info, Wallet } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AddrLink, StatusChip, TxLink } from "@/components/bits";
+import { AppealForm } from "@/components/claim-card";
 import { WalletMenu } from "@/components/wallet-menu";
 import { Badge, Button, Card, CardBody, CardHeader, EmptyState, Field, Input, Notice, Select, Skeleton } from "@/components/ui";
 import { useApi, useAppConfig } from "@/lib/api";
@@ -150,12 +151,23 @@ export default function MePage() {
                         <p className="truncate font-medium">{c.vendor ?? "Receipt"}</p>
                         <p className="text-xs text-muted">{new Date(c.createdAt).toLocaleDateString()}</p>
                         {c.status === "failed" && c.failure?.message ? <p className="max-w-md break-words text-xs text-bad">{c.failure.message}</p> : null}
+                        {c.appeal ? <p className="max-w-md break-words text-xs text-muted">Your appeal: {c.appeal.note}</p> : null}
                       </div>
                       <div className="flex flex-wrap items-center gap-3">
                         <StatusChip claim={{ status: c.status, approved_by: [], simulated: c.simulated, failure: c.failure }} />
                         <span className="tabular-nums">{formatUsdc(c.amountMinor)} USDC</span>
                         {c.status === "paid" ? <TxLink sig={c.txPay} /> : null}
                       </div>
+                      {c.status === "agent_flagged" && !c.appeal ? (
+                        <div className="w-full">
+                          <AppealForm
+                            claimId={c.id}
+                            onDone={(appeal) =>
+                              setData((d) => d && d.map((x) => ({ ...x, claims: x.claims.map((y) => (y.id === c.id ? { ...y, appeal } : y)) })))
+                            }
+                          />
+                        </div>
+                      ) : null}
                     </div>
                   ))
                 )}

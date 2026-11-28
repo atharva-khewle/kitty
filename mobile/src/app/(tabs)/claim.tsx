@@ -5,6 +5,7 @@ import { useCallback, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Image, type ScrollViewInstance, Text, View } from 'react-native'
 import { Button, Card, Chip, ErrorText, Field, Muted, Screen, SectionLabel, Title } from '../../components/ui'
 import { VerdictCard } from '../../components/verdict-card'
+import { AppealBox } from '../../features/claims/appeal-box'
 import { ClaimQueueBanner } from '../../features/claims/claim-queue-banner'
 import { useClaimQueue } from '../../features/claims/claim-queue-provider'
 import { useClub } from '../../features/club/club-provider'
@@ -281,6 +282,14 @@ export default function ClaimScreen() {
               categoryName={budgets.find((b) => b.categoryId === shown.categoryId)?.name}
               extractorMock={result.extractorMock}
             />
+          ) : null}
+          {shown && (shown.status === 'AgentFlagged' || shown.appeal) ? (
+            <Card>
+              {!shown.appeal ? (
+                <Muted>The AI flagged this one. Think it is fine? Appeal once with a short note.</Muted>
+              ) : null}
+              <AppealBox claim={shown} wallet={wallet} />
+            </Card>
           ) : null}
           <Card tone={result.outcome === 'paid' ? 'good' : result.outcome === 'rejected_duplicate' ? 'bad' : 'default'}>
             <Text className="text-base font-bold text-gray-900 dark:text-white">

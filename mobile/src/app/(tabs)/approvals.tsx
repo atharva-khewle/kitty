@@ -170,6 +170,12 @@ export default function ApprovalsScreen() {
           {!result.synced ? (
             <Muted>The dashboard sync did not go through; it will catch up from the chain.</Muted>
           ) : null}
+          {result.authNote === 'no_lock' ? (
+            <Muted>
+              This phone has no screen lock, so there was no fingerprint check. Set a PIN or fingerprint in the phone
+              settings to protect approvals.
+            </Muted>
+          ) : null}
           <TxLink label="View" signature={result.txSig} />
         </Card>
       ) : null}
@@ -415,6 +421,14 @@ function ClaimCard({
       </View>
 
       {claim.note ? <Text className="mt-2 text-sm text-gray-800 dark:text-gray-200">{`"${claim.note}"`}</Text> : null}
+      {claim.appeal ? (
+        <View className="mt-3 rounded-xl bg-amber-50 p-3 dark:bg-amber-950">
+          <Text className="text-xs font-bold uppercase tracking-widest text-amber-700 dark:text-amber-400">
+            Member&apos;s appeal
+          </Text>
+          <Text className="mt-1 text-sm text-gray-900 dark:text-white">{claim.appeal.note}</Text>
+        </View>
+      ) : null}
 
       {canViewReceipt ? (
         receipt.data ? (

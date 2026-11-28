@@ -53,6 +53,8 @@ function describeEvent(e: EventView): Omit<FeedItem, 'id' | 'ts' | 'tx'> | null 
         title: `Claim rejected${sim}`,
         detail: d.by ? `by ${shortAddress(String(d.by))}` : undefined,
       }
+    case 'appealed':
+      return { glyph: '🗣️', title: 'Member appealed the AI flag', detail: 'Approvers decide' }
     case 'member_requested':
       return { glyph: '👋', title: 'Join request', detail: d.wallet ? shortAddress(String(d.wallet)) : undefined }
     case 'member_added':

@@ -57,6 +57,8 @@ export interface ClaimView {
   txAttest?: string
   txPay?: string
   createdAt?: string
+  /** The member's one appeal against the AI flag (only for the member, the admin and approvers). */
+  appeal?: { note: string; at: string }
 }
 
 export interface EventView {
@@ -236,7 +238,14 @@ export function normalizeClaim(raw: unknown, extra?: { summary?: unknown; reason
     txAttest: pick(raw, 'tx_attest', 'txAttest'),
     txPay: pick(raw, 'tx_pay', 'txPay'),
     createdAt: pick(raw, 'created_at', 'createdAt'),
+    appeal: normalizeAppeal(pick(raw, 'appeal')),
   }
+}
+
+function normalizeAppeal(raw: unknown): ClaimView['appeal'] {
+  return isObj(raw) && typeof raw.note === 'string' && raw.note
+    ? { note: raw.note, at: String(raw.at ?? '') }
+    : undefined
 }
 
 export function normalizeBudget(raw: unknown): BudgetView | undefined {
