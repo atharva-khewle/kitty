@@ -89,10 +89,27 @@ No `temperature` / `top_p` / `top_k` / `budget_tokens`, no assistant prefill and
 | `duplicate` | `DUPLICATE_RECEIPT_HASH`, `DUPLICATE_FINGERPRINT` (block), `DUPLICATE_CHECK_UNAVAILABLE` (warn) | exact file / canonical fields via `DuplicateStore`; fails safe when the store is down |
 | `perceptual_dup` | `PERCEPTUAL_DUPLICATE` (warn) | 64-bit dHash within 6 bits. Flag only |
 | `split_purchase` | `SPLIT_PURCHASE` (warn) | same member + vendor + day, each under the auto-pay limit, together over it |
+| `history_anomaly` | `AMOUNT_OUTLIER`, `NEW_VENDOR_HIGH_AMOUNT`, `CLAIM_BURST` (all info) | only when the caller passes `history` to `runPipeline`; see "History-aware anomaly signals" below |
 | `round_number` | `ROUND_TOTAL` (info) | weak padding heuristic, never affects the decision |
 | `sanctions` | `SANCTIONS_MATCH` (warn), `SANCTIONS_UNAVAILABLE` (info) | Alexandria OFAC / OpenSanctions fuzzy vendor match; provider down = `skip`, never `pass` |
 
 Check statuses are `pass`, `fail` or `skip`. `risk_score` weights live in `src/policy.ts`.
+
+## History-aware anomaly signals
+
+Optional input `history: ClaimHistory` on `runPipeline` (`{ paid: [{categoryId, amountUsd, vendor?, paidAt?}], knownVendors?, memberClaimsLast24h? }`, built by `web/src/server/claim-history.ts` from the club's stored claims). Without `history` the check is not run and verdicts are byte-identical to before. All signals are **info** severity: none can flag a clean claim on its own (`decide()` flags on warn/block only); the weights add to `risk_score` and combine with other reasons. They stay silent with too little history, so a new club never gets false alarms, and tolerate missing fields.
+
+| Code | Fires when | Weight |
+|---|---|---|
+| `AMOUNT_OUTLIER` | >= 5 PAID claims in the same category AND robust z-score >= 3.5 (median / 1.4826 x MAD, MAD floored at 10% of the median) AND amount >= 2x the category median. Reason carries the numbers, e.g. "INR 4,800 (about $54) is 3.4x the Food median of $16 over 12 paid claims" | 12 |
+| `NEW_VENDOR_HIGH_AMOUNT` | vendor (normalised) never seen in the club AND >= 5 paid claims in the category AND amount > the category 75th percentile | 8 |
+| `CLAIM_BURST` | the member already filed >= 4 claims in the last 24 h in this club (this is the 5th or later; `BURST_MAX = 4`) | 6 |
+
+Amounts are the requested payout in USD (USDC), the unit the history stores, so FX'd receipts are already converted. All three together add 26.
+
+## Policy what-if simulator
+
+`simulatePolicy(history, currentPolicy, proposedPolicy)` (`src/simulate.ts`) re-runs the deterministic rules over stored claims and returns per-claim before/after routes (`auto_pay`, `needs_approval`, `flagged`, `rejected`) plus totals (claims changed and their amount, auto-paid before/after and the delta, by transition). Policy-dependent reasons (auto-pay limit, blocked keywords, date window, category cap, per-claim max) are recomputed with the real checks; every other stored reason is kept; `decide()` runs on the result. The AI extraction is not re-run. Approximations (also in the result's `approximations`): the category "spent so far" is rebuilt from earlier paid claims, SPLIT_PURCHASE and other policy-independent reasons are kept as stored, submission time is created_at, claims without a stored verdict are skipped.
 
 ## Extras (CONTRACT §7)
 

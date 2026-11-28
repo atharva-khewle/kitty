@@ -1,6 +1,7 @@
 import type { ProvenanceResult } from '../provenance';
 import type {
   CheckStatus,
+  ClaimHistory,
   ClaimInput,
   ClubPolicy,
   ExtractedReceipt,
@@ -24,6 +25,8 @@ export interface CheckContext {
   phash?: string;
   /** Provenance of the ORIGINAL uploaded bytes (photos / PDFs only). */
   provenance?: ProvenanceResult;
+  /** Club history for the anomaly signals; absent = those signals stay silent. */
+  history?: ClaimHistory;
 }
 
 export interface CheckOutcome {

@@ -8,6 +8,7 @@
  */
 import type { ClaimRow, ClubRow, PublicClaim, SourceType, Verdict } from "@/lib/types";
 import { budgetViews, derivedSpent, isPaused, toPublicClaim } from "./club-view";
+import { buildClaimHistory } from "./claim-history";
 import { chainLive } from "./env";
 import { HttpError } from "./http";
 import { runClaimPipeline, type ClubPolicy, type PipelineStep, type SourceInput } from "./pipeline";
@@ -130,6 +131,7 @@ export async function runClaimFlow(store: Store, req: ClaimRequest, emit: (l: St
       claim: { amountMinor: req.amountMinor, categoryId: req.categoryId, ...(req.note ? { note: req.note } : {}), memberWallet: wallet, submittedAt: new Date().toISOString() },
       policy: buildClubPolicy(club, spent),
       store: store.duplicateStore(),
+      history: buildClaimHistory(claims, wallet), // history-aware anomaly signals (agent/src/checks/anomaly.ts)
       onStep: (s: PipelineStep) => {
         emit({ type: "step", key: s.key, status: s.status, ...(s.detail ? { detail: s.detail } : {}) });
         queueEvent("step", { key: s.key, status: s.status, ...(s.detail ? { detail: s.detail.slice(0, 200) } : {}) });

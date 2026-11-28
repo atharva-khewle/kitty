@@ -39,6 +39,11 @@ export const REASON_WEIGHTS: Readonly<Partial<Record<ReasonCode, number>>> = {
   DUPLICATE_CHECK_UNAVAILABLE: 20,
   VENDOR_MISSING: 15,
   FX_UNAVAILABLE: 15,
+  // History-aware anomaly signals (checks/anomaly.ts). INFO severity, so none flags a claim alone; the weights only
+  // add to risk and combine with other reasons. All three together add 26.
+  AMOUNT_OUTLIER: 12,
+  NEW_VENDOR_HIGH_AMOUNT: 8,
+  CLAIM_BURST: 6,
   NO_LINE_ITEMS: 5,
   NO_CAMERA_EXIF: 5,
   ROUND_TOTAL: 3,

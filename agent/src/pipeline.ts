@@ -16,6 +16,7 @@
 import { canonicalJson } from './canonical';
 import {
   amountVsReceiptCheck,
+  anomalyCheck,
   arithmeticCheck,
   autoPayLimitCheck,
   blockedKeywordsCheck,
@@ -50,6 +51,7 @@ import {
   ExtractedReceiptSchema,
   VerdictSchema,
   type CheckStatus,
+  type ClaimHistory,
   type ClaimInput,
   type ClubPolicy,
   type ExtractedReceipt,
@@ -67,6 +69,8 @@ export interface PipelineInput {
   source: SourceInput;
   claim: ClaimInput;
   policy: ClubPolicy;
+  /** extension: club history for the anomaly checks. Omitted = no `history_anomaly` check at all (verdicts unchanged). */
+  history?: ClaimHistory;
 }
 
 type StepKey = PipelineStep['key'];
@@ -86,6 +90,7 @@ const CHECK_ORDER = [
   'duplicate',
   'perceptual_dup',
   'split_purchase',
+  'history_anomaly',
   'round_number',
   'sanctions',
 ] as const;
@@ -260,6 +265,7 @@ export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Pro
         fingerprint,
         ...(phash ? { phash } : {}),
         ...(provenance ? { provenance } : {}),
+        ...(input.history ? { history: input.history } : {}),
       };
       const [duplicate, perceptual, split, sanctions] = await Promise.all([
         duplicateCheck(ctx, deps.store),
@@ -280,6 +286,7 @@ export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Pro
         duplicate,
         perceptual,
         split,
+        ...(input.history ? [anomalyCheck(ctx)] : []),
         roundNumberCheck(ctx),
         sanctions,
       ];

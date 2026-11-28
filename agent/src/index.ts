@@ -48,6 +48,8 @@ export { FIXTURE_SPECS, fixtureReceipt, findFixture } from './mockData';
 
 // engine pieces
 export { decide, reasonWeight, REASON_WEIGHTS } from './policy';
+export { simulatePolicy, SIM_NOTE, SIM_APPROXIMATIONS } from './simulate';
+export type { SimPolicy, SimHistoryClaim, SimClaimResult, SimOutcome, SimRoute, SimTotals, SimBucket, SimulationResult } from './simulate';
 export { summarizeVerdict } from './summary';
 export * as checks from './checks';
 export { validateGstin, gstinCheckChar } from './checks/gstin';

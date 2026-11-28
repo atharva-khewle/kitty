@@ -8,3 +8,4 @@ export { gstinCheck, validateGstin, gstinCheckChar, isValidStateCode } from './g
 export { duplicateCheck, perceptualDuplicateCheck, splitPurchaseCheck } from './duplicates';
 export { sanctionsCheck } from './sanctions';
 export { provenanceCheck } from './provenance';
+export { anomalyCheck, median, percentile, robustZ, MIN_SAMPLES, OUTLIER_Z, OUTLIER_MIN_RATIO, NEW_VENDOR_PERCENTILE, BURST_MAX } from './anomaly';

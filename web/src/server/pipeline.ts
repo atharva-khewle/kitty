@@ -4,10 +4,12 @@
  */
 import {
   answerTreasuryQuestion,
+  simulatePolicy,
   compilePolicy,
   createDeps,
   extractEventStats,
   runPipeline,
+  type ClaimHistory,
   type ClaimInput,
   type ClubPolicy,
   type CompiledPolicy,
@@ -15,13 +17,16 @@ import {
   type EventStats,
   type PipelineResult,
   type PipelineStep,
+  type SimHistoryClaim,
+  type SimPolicy,
+  type SimulationResult,
   type SourceInput,
   type TreasuryAnswer,
   type TreasuryData,
 } from "@kitty/agent";
 import { agentEnv, isProduction } from "./env";
 
-export type { ClaimInput, ClubPolicy, CompiledPolicy, EventStats, PipelineResult, PipelineStep, SourceInput, TreasuryAnswer, TreasuryData };
+export type { ClaimHistory, SimHistoryClaim, SimPolicy, SimulationResult, ClaimInput, ClubPolicy, CompiledPolicy, EventStats, PipelineResult, PipelineStep, SourceInput, TreasuryAnswer, TreasuryData };
 
 const emptyStore: DuplicateStore = {
   async findByReceiptHash() {
@@ -71,6 +76,8 @@ export async function runClaimPipeline(args: {
   claim: ClaimInput;
   policy: ClubPolicy;
   store: DuplicateStore;
+  /** the club's history for the anomaly signals (AMOUNT_OUTLIER, NEW_VENDOR_HIGH_AMOUNT, CLAIM_BURST); see claim-history.ts */
+  history?: ClaimHistory;
   onStep?: (s: PipelineStep) => void;
   /** demo seeding: ignore any API keys and use the labelled mock providers (no network, no cost) */
   forceMock?: boolean;
@@ -78,7 +85,7 @@ export async function runClaimPipeline(args: {
   const deps = createDeps(args.forceMock ? {} : agentEnv(), args.store);
   if (deps.extractor.name === "mock" && !isProduction()) deps.extractor = withMockNonce(deps.extractor);
   if (args.onStep) deps.onStep = args.onStep;
-  return runPipeline({ source: args.source, claim: args.claim, policy: args.policy }, deps);
+  return runPipeline({ source: args.source, claim: args.claim, policy: args.policy, ...(args.history ? { history: args.history } : {}) }, deps);
 }
 
 export function compileClubPolicy(text: string): Promise<CompiledPolicy> {
@@ -93,4 +100,9 @@ export function askTreasury(question: string, data: TreasuryData): Promise<Treas
 /** Scrape an event page (Luma / Eventbrite / Devfolio ...) for attendee numbers. SSRF-guarded; labelled mock without a Firecrawl key. */
 export function fetchEventStats(url: string): Promise<EventStats> {
   return extractEventStats(url, agentEnv());
+}
+
+/** Policy what-if: replay the deterministic rules over stored claims under a proposed policy (no AI call, no writes). */
+export function simulateClubPolicy(history: SimHistoryClaim[], current: SimPolicy, proposed: SimPolicy): SimulationResult {
+  return simulatePolicy(history, current, proposed);
 }

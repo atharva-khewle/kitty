@@ -206,6 +206,20 @@ export interface DuplicateStore {
   ): Promise<{ amountMinor: number; vendor?: string; date?: string }[]>;
 }
 
+/**
+ * extension: club history for the anomaly checks (AMOUNT_OUTLIER, NEW_VENDOR_HIGH_AMOUNT, CLAIM_BURST), passed by the
+ * caller (the web app builds it from the club's stored claims). Everything is optional; without enough history the
+ * signals stay silent.
+ */
+export interface ClaimHistory {
+  /** The club's PAID claims. `amountUsd` = payout in USD (USDC); `vendor` as extracted (the check normalises it). */
+  paid: { categoryId: number; amountUsd: number; vendor?: string; paidAt?: string }[];
+  /** Vendors of ANY earlier claim in the club (paid or not); the vendors of `paid` are always included. */
+  knownVendors?: string[];
+  /** Claims this member already filed in this club in the 24 h before this one (this claim not counted). */
+  memberClaimsLast24h?: number;
+}
+
 /* ------------------------------------------------------------------ */
 /* Reasons + Verdict (CONTRACT §3)                                     */
 /* ------------------------------------------------------------------ */
@@ -248,6 +262,9 @@ export const REASON_CODES = [
   'AI_GENERATED_IMAGE',
   'EDITING_SOFTWARE',
   'NO_CAMERA_EXIF',
+  'AMOUNT_OUTLIER',
+  'NEW_VENDOR_HIGH_AMOUNT',
+  'CLAIM_BURST',
 ] as const;
 export type ReasonCode = (typeof REASON_CODES)[number];
 
