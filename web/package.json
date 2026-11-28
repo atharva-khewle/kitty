@@ -61,5 +61,8 @@
     "tailwindcss": "4.3.5",
     "tsx": "^4.23.15",
     "typescript": "^5.9.0"
+  },
+  "overrides": {
+    "@wallet-standard/ui-registry": "1.1.1"
   }
 }
