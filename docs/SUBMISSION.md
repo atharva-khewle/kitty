@@ -8,10 +8,10 @@ The founder said to keep everything local, so nothing is deployed. The whole sta
 
 | Area | State |
 |---|---|
-| Program | Real program on a local validator. 38 of 38 tests pass (5 unit, 19 invariant, 14 lifecycle). Not on devnet `[TBD: pending founder go-ahead]` |
-| Agent package | 318 tests pass. Receipt reading is in mock mode until `ANTHROPIC_API_KEY` is set. Firecrawl is mock until `FIRECRAWL_API_KEY` is set. No live run yet `[TBD: live run once the keys are added]` |
+| Program | Real program on a local validator. 48 of 48 tests pass (7 unit, 27 invariant, 14 lifecycle). Not on devnet `[TBD: pending founder go-ahead]` |
+| Agent package | 341 tests pass. Receipt reading is in mock mode until `ANTHROPIC_API_KEY` is set. Firecrawl is mock until `FIRECRAWL_API_KEY` is set. No live run yet `[TBD: live run once the keys are added]` |
 | Web app | `tsc`, lint and `npm run build` pass. Runs on http://localhost:3000. Not hosted `[TBD: live link, pending founder go-ahead]` |
-| End to end | `cd web && npm run e2e:local`: 17 of 17 pass on the real local validator and local Supabase, through the real app API. Check list in `README.md` |
+| End to end | `cd web && npm run e2e:local`: 19 of 19 pass on the real local validator and local Supabase, through the real app API. Check list in `README.md` |
 | Mobile | `tsc`, lint and prettier clean, 73 tests pass. Offline-safe claim queue, `kitty://approve/<id>` deep links from alerts, full wallet address copy, camera path checked. Release APKs built locally. The x86_64 APK ran on an Android 15 emulator with the Solana Mobile fake wallet: sign-in, claim, auto-pay, and an approval signed through MWA that released a 120 USDC payout. Not run on a physical phone. Seeker badge not verified. APK link `[TBD: pending founder go-ahead]` |
 | Supabase | The local stack is verified (Auth, private Storage, Realtime, RLS). No hosted project `[TBD]` |
 | Pollar | Built behind a key: email login, Pollar payout address, device-key sign-in. Needs a Pollar test-mode key for a live run |
@@ -71,7 +71,7 @@ Each receipt fingerprint is recorded on-chain, so the same receipt cannot be fil
 
 Kitty is open source under the MIT licence. Supabase provides the database, storage, realtime feed and auth. Firecrawl reads URL and PDF receipts and runs the FX and sanctions checks. Claude reads photos and turns plain-English policy into rules. Pollar is planned for members without a crypto wallet, but it is not integrated yet.
 
-Status: the full stack is built and runs locally. The program passes 38 of 38 tests, the agent package 318, and an end-to-end run on a real local validator and a local Supabase passes 17 of 17 checks. The Android app has been verified on an emulator, not on a physical phone. Receipt reading is in mock mode until an Anthropic key is set, and the USDC is a local test mint. The devnet deployment and the live link are `[TBD: update before submission, pending founder go-ahead]`. Simulated parts are labelled in the UI.
+Status: the full stack is built and runs locally. The program passes 48 of 48 tests, the agent package 341, and an end-to-end run on a real local validator and a local Supabase passes 19 of 19 checks. The Android app has been verified on an emulator, not on a physical phone. Receipt reading is in mock mode until an Anthropic key is set, and the USDC is a local test mint. The devnet deployment and the live link are `[TBD: update before submission, pending founder go-ahead]`. Simulated parts are labelled in the UI.
 
 ---
 
@@ -96,9 +96,9 @@ The "Status" column says what exists today. Web screenshots were not captured: h
 | 11 | Android: camera claim | `mobile/src/app/(tabs)/claim.tsx` | Camera, category chips, verdict card | Captured: `docs/screenshots/phone-form.png` (form, category chips, remaining budget), `phone-result-autopaid.png` (verdict card), `phone-submit-failed-retry.png` (retry card). How the photo was picked (camera, Gallery or file browser) was not recorded. The camera on a real sensor is not verified |
 | 12 | Android: approval with MWA prompt | `mobile/src/app/(tabs)/approvals.tsx` | Wallet signing prompt for `approve_claim` | Captured: `docs/screenshots/phone-wallet-sign-tx.png` (fake wallet sign-transaction screen), `phone-final-approvals.png` (AI reasons, risk score, approve disabled on the member's own claim), `phone-receipt-photo.png`, `phone-approved-paid.png` (Paid with payout tx links) |
 | 13 | Android: activity feed and alerts | `mobile/src/app/(tabs)/activity.tsx` | Feed entries and the in-app alerts card | Feed captured: `docs/screenshots/phone-activity.png`. The alerts card is not in that frame `[TBD]` |
-| 14 | Program test output | Terminal | `cargo test` results | Result: 38 of 38 pass on 28 Nov (command in `README.md`). A terminal capture was not saved `[TBD: re-run and capture at freeze]` |
-| 15 | Agent test output | Terminal, `agent` folder | `npm test` summary | Result: 318 tests pass on 28 Nov. A terminal capture was not saved `[TBD: re-run and capture at freeze]` |
-| 15a | End-to-end output | Terminal, `web` folder | `npm run e2e:local` PASS table | Result: 17 of 17 pass on 28 Nov, local chain and local Supabase. A terminal capture was not saved `[TBD: re-run and capture]` |
+| 14 | Program test output | Terminal | `cargo test` results | Result: 48 of 48 pass on 28 Nov (command in `README.md`). A terminal capture was not saved `[TBD: re-run and capture at freeze]` |
+| 15 | Agent test output | Terminal, `agent` folder | `npm test` summary | Result: 341 tests pass on 28 Nov. A terminal capture was not saved `[TBD: re-run and capture at freeze]` |
+| 15a | End-to-end output | Terminal, `web` folder | `npm run e2e:local` PASS table | Result: 19 of 19 pass on 28 Nov, local chain and local Supabase. A terminal capture was not saved `[TBD: re-run and capture]` |
 | 16 | RLS policies in the Supabase dashboard | Supabase | RLS policies list | `[TBD: not captured]`. The local Studio (http://127.0.0.1:54323) can show the local stack's policies. A hosted project `[TBD: pending founder go-ahead]` |
 | 17 | Explorer transaction for auto-pay | Explorer | A devnet transaction | `[TBD: devnet explorer link after deploy, pending founder go-ahead]`. The phone result card carries a localnet link only |
 | 18 | Architecture diagram | README, mermaid section | Diagram renders on GitHub | `[TBD: check the render once the repo is on GitHub]` |
@@ -142,7 +142,7 @@ Track rules below are our reading (from `docs/NORTH_STAR.md` and `docs/GUIDE.md`
 
 | Rule | Evidence | Status | Still needed |
 |---|---|---|---|
-| Unique Solana program written in Rust | `programs/kitty/`. 38 of 38 tests pass (28 Nov) | Code and tests done | Devnet deploy |
+| Unique Solana program written in Rust | `programs/kitty/`. 48 of 48 tests pass (28 Nov) | Code and tests done | Devnet deploy |
 | Deployed at least to devnet, with the program ID in the README | `README.md` links table | Not done. The founder said to keep everything local | `[TBD: devnet program ID, pending founder go-ahead]` |
 | Open source, MIT | `LICENSE` | Done | Repository set to public by the founder |
 | Public repository | Local git repo, no remote | Not yet public | `[TBD: founder creates the GitHub repo and flips visibility]` |
@@ -155,9 +155,9 @@ Track rules below are our reading (from `docs/NORTH_STAR.md` and `docs/GUIDE.md`
 
 | Track | Qualification rule (our reading) | Evidence in repo | Still needed |
 |---|---|---|---|
-| Best Overall | Strongest overall Solana app. Judged on all signals in the rubric (GUIDE section 6) | Everything above. End-to-end 17 of 17 on the local validator | Whole checklist passes on the live link `[TBD: live link and devnet, pending founder go-ahead]` |
-| DeFi | USDC vault, budgets with caps and periods, auto-pay limit, M-of-N payouts on-chain | `programs/kitty/src/state.rs`, `instructions/agent_attest.rs`, `approve_claim.rs`, `payout.rs` | Tests for invariants 1, 2, 4, 5, 6 are in `programs/kitty/tests/invariants.rs`: 38 of 38 pass. On the local chain a 2-of-2 approval paid 120 USDC (test mint, not real USDC). Explorer link to one devnet payout `[TBD: pending founder go-ahead]` |
-| Agentic | Agent has bounded authority. Verdict hash recorded on-chain. Decision made by code | `agent/src/policy.ts`, `agent/src/pipeline.ts`, `programs/kitty/src/instructions/agent_attest.rs`, injection test in `agent/test/pipeline.test.ts` | Invariant 1 tests pass (4 tests, in the 38). 318 agent tests pass. End-to-end check g: on-chain `verdict_hash` equals the hash of the stored verdict for 6 claims. A live Claude run has not happened: the reader is a mock until a key is set `[TBD: live run]`. Browser Verify screenshot `[TBD]` |
+| Best Overall | Strongest overall Solana app. Judged on all signals in the rubric (GUIDE section 6) | Everything above. End-to-end 19 of 19 on the local validator | Whole checklist passes on the live link `[TBD: live link and devnet, pending founder go-ahead]` |
+| DeFi | USDC vault, budgets with caps and periods, auto-pay limit, M-of-N payouts on-chain | `programs/kitty/src/state.rs`, `instructions/agent_attest.rs`, `approve_claim.rs`, `payout.rs` | Tests for invariants 1, 2, 4, 5, 6 are in `programs/kitty/tests/invariants.rs`: 48 of 48 pass. On the local chain a 2-of-2 approval paid 120 USDC (test mint, not real USDC). Explorer link to one devnet payout `[TBD: pending founder go-ahead]` |
+| Agentic | Agent has bounded authority. Verdict hash recorded on-chain. Decision made by code | `agent/src/policy.ts`, `agent/src/pipeline.ts`, `programs/kitty/src/instructions/agent_attest.rs`, injection test in `agent/test/pipeline.test.ts` | Invariant 1 tests pass (4 tests, in the 38). 341 agent tests pass. End-to-end check g: on-chain `verdict_hash` equals the hash of the stored verdict for 6 claims. A live Claude run has not happened: the reader is a mock until a key is set `[TBD: live run]`. Browser Verify screenshot `[TBD]` |
 | Firecrawl | Firecrawl in the real extraction path | `agent/src/extract/firecrawl.ts`, `agent/src/alexandria.ts`, `agent/src/deps.ts` | Implemented and unit-tested with fakes. Mock until `FIRECRAWL_API_KEY` is set. FX uses a labelled fixed fallback rate. Live scrape and parse call `[TBD: needs a key]`. Pipeline log shows Firecrawl per claim `[TBD]` |
 | Pollar | Pollar integrated, live parts live, simulated parts labelled, README section | `web/POLLAR.md`, `web/src/components/pollar-section.tsx`, `web/src/app/join/[code]/page.tsx`, README Pollar section | **Built, waiting for a key.** Live login `[TBD: Pollar test-mode key]`. Payout visible in Pollar needs devnet `[TBD: pending founder go-ahead]` |
 | Solana Mobile (Seeker) | APK from `expo-kit-anchor`. MWA connect and signing. Camera claim. Approval signed through MWA | `mobile/` (template and Kitty screens), `mobile/src/kitty/program.ts`, `mobile/src/features/approvals/use-decision.ts` | Done on an Android 15 emulator with the Solana Mobile fake wallet: APK built and installed, MWA authorize and sign-in, claim filed and auto-paid, and an approval signed through MWA released a 120 USDC payout (screenshots in `docs/screenshots/`). Still needed: a run on a physical phone `[TBD]`, the camera on a real sensor `[TBD]`, the Seeker badge on a Seeker wallet `[TBD]`, an APK link `[TBD: pending founder go-ahead]`, and a devnet explorer link for an approval `[TBD]` |

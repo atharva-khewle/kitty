@@ -31,7 +31,7 @@ Planned length 1:54, so there are 6 seconds under the 2:00 cap. The video itself
 | 1:24 to 1:44 (20 s) | Public proof page and hash check | S12 (1:24 to 1:30) | Laptop: proof page at `/c/<clubId>/proof`: budgets, totals, claims list | VO-5 |
 | | | S13 (1:30 to 1:40) | Click Verify on the 120 USDC claim. Zoom on the result line and the hash row | |
 | | | S14 (1:40 to 1:44) | Hold on the verified row. If a row shows "simulated", leave its badge in the frame | |
-| 1:44 to 1:54 (10 s) | Close | S15 (1:44 to 1:49) | README top on the laptop: the status line and the test-results table (38 of 38 program tests, 318 agent tests, 17 of 17 end to end) | VO-6 |
+| 1:44 to 1:54 (10 s) | Close | S15 (1:44 to 1:49) | README top on the laptop: the status line and the test-results table (48 of 48 program tests, 341 agent tests, 19 of 19 end to end) | VO-6 |
 | | | S16 (1:49 to 1:54) | End card: repo `[TBD: GitHub URL]`, MIT licence. No live link `[TBD: pending founder go-ahead]` | |
 
 Cut order if a take runs long: S14, then S5, then S3.

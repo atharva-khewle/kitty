@@ -2,7 +2,7 @@
 
 **AI-checked treasury and reimbursements for student clubs.** Members file receipts, an AI agent checks them, and a Solana program enforces the limits and pays out in USDC.
 
-> **Status (28 Nov 2026).** The whole stack runs end to end on one PC: a local Solana validator with the real program, a local Supabase, the Next.js web app, and the Android app on an emulator. The end-to-end test passes 17 of 17 checks. **Nothing is deployed, by the founder's choice:** no devnet program, no hosted web app, no public APK link. Those items are marked `[TBD: pending founder go-ahead]`. The demo video is not recorded yet. Everything else not done is marked `[TBD: ...]`. Receipt reading is in **mock mode** until an `ANTHROPIC_API_KEY` is set, and this is labelled in the UI. See [Live vs simulated](#live-vs-simulated).
+> **Status (28 Nov 2026).** The whole stack runs end to end on one PC: a local Solana validator with the real program, a local Supabase, the Next.js web app, and the Android app on an emulator. The end-to-end test passes 19 of 19 checks. **Nothing is deployed, by the founder's choice:** no devnet program, no hosted web app, no public APK link. Those items are marked `[TBD: pending founder go-ahead]`. The demo video is not recorded yet. Everything else not done is marked `[TBD: ...]`. Receipt reading is in **mock mode** until an `ANTHROPIC_API_KEY` is set, and this is labelled in the UI. See [Live vs simulated](#live-vs-simulated).
 
 ---
 
@@ -28,7 +28,7 @@ The closest product we found is Open Collective, which publishes expense receipt
 
 `[TBD: demo GIF, e.g. docs/media/demo.gif. Not recorded yet.]`
 
-The local demo script (2:00) is in [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md). Real screenshots from the Android emulator are in [Phone (Solana Mobile)](#phone-solana-mobile). `[TBD: web screenshots — landing, dashboard, proof page]`
+The web app uses Material UI with a black-and-gold theme (dark by default, a sun/moon toggle in the header for light); the phone app uses the same palette. The local demo script (2:00) is in [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md). Real screenshots from the Android emulator are in [Phone (Solana Mobile)](#phone-solana-mobile). `[TBD: web screenshots — landing, dashboard, proof page]`
 
 ## Links
 
@@ -50,18 +50,22 @@ Run on one Windows PC on 28 Nov 2026. Nothing here ran on devnet or mainnet.
 
 | Part | Result | How to re-run |
 |---|---|---|
-| Program (Anchor 1.2.2, LiteSVM) | **38 of 38 pass**: 5 unit tests (`state.rs`), 19 invariant tests (`tests/invariants.rs`), 14 lifecycle tests (`tests/lifecycle.rs`, including `token_2022_end_to_end`) | `KITTY_DOCKER_CPUS=4 KITTY_DOCKER_MEM=6g bash docker/run.sh "cargo test -p kitty -- --test-threads=4"` |
-| Agent package (`agent/`) | **318 tests pass** | `cd agent && npm test` |
-| Mobile (`mobile/`) | `tsc`, lint and prettier clean, **73 tests pass** (claim queue, deep links, API client) | `cd mobile && npm test` |
+| Program (Anchor 1.2.2, LiteSVM) | **48 of 48 pass**: 7 unit tests (`state.rs`), 27 invariant tests (`tests/invariants.rs`), 14 lifecycle tests (`tests/lifecycle.rs`, including `token_2022_end_to_end`) | `KITTY_DOCKER_CPUS=4 KITTY_DOCKER_MEM=6g bash docker/run.sh "cargo test -p kitty -- --test-threads=4"` |
+| Agent package (`agent/`) | **341 tests pass** (anomaly signals and the what-if simulator included) | `cd agent && npm test` |
+| Mobile (`mobile/`) | `tsc`, lint and prettier clean, **89 tests pass** (claim queue, deep links, appeals, approval auth gate, API client) | `cd mobile && npm test` |
 | Web (`web/`) | `tsc`, lint and `npm run build` pass | `cd web && npm run typecheck && npm run lint && npm run build` |
-| End to end on the real local validator and local Supabase, through the real app API | **17 of 17 pass** | `cd web && npm run e2e:local` (validator, Supabase and the app must be running) |
+| End to end on the real local validator and local Supabase, through the real app API | **19 of 19 pass** | `cd web && npm run e2e:local` (validator, Supabase and the app must be running) |
 | Approval blinks, played by a wallet-side script on its own club | **12 of 12 pass** | `cd web && npm run actions:local` |
 | Sponsor deposits on its own club (memo on chain, attribution, forged tags rejected) | **12 of 12 pass**; attribution rule **20 unit tests pass** | `cd web && npm run sponsors:local` and `npm run test:sponsors` |
+| Tamper-evident period close on its own club (memo, proof API, offline verifier, a database tamper caught) | **11 of 11 pass**; Merkle module **16 unit tests pass** | `cd web && npm run close:local` and `npm run test:ledger-close` |
+| Chain reconciler on its own club (decisions sent straight to the chain are found and recorded; a corrupted row is restored) | **10 of 10 pass** | `cd web && npm run reconcile:check` |
+| Policy what-if simulator on its own club | **9 of 9 pass** | `cd web && npm run whatif:local` |
+| Appeals on its own club (who may appeal, once, privacy of the note, then an on-chain approval) | **7 of 7 pass** | `cd web && npm run appeals:local` |
 | Everything above in one go, one suite at a time | summary table, logs in `.cache/check-all/` | `bash scripts/check-all.sh` (`--quick` skips the program and e2e) |
 
 The end-to-end run uses the mock receipt reader, so the receipt fields come from the file name, not from the image. See [Live vs simulated](#live-vs-simulated).
 
-**What the 17 end-to-end checks cover**
+**What the 19 end-to-end checks cover**
 
 | Check | What it proves |
 |---|---|
@@ -81,6 +85,8 @@ The end-to-end run uses the mock receipt reader, so the receipt fields come from
 | i | The member's `/api/me` view shows on-chain payouts with transaction links |
 | m | Phone upload path (`via=api`): bytes go phone, API, private bucket. Read links and upload links are not interchangeable (403). Uploads are write-once (409 on different bytes) |
 | g | The `verdict_hash` on chain equals `sha256(canonicalJson(stored verdict))` for 6 claims |
+| n | With a daily auto-pay cap, three clean claims auto-pay up to the cap and the next one waits (`cap_blocked`); two human approvals still pay it, because humans are never capped |
+| o | A flagged claim for a member with no USDC token account does not create one, and the agent pays only the transaction fee |
 | x | The seeded demo club is consistent and featured |
 
 ## Run it locally
@@ -229,8 +235,9 @@ Events are emitted for each step. Each carries the club and a timestamp. Errors 
 | 7 | A duplicate receipt fingerprint fails on-chain, across all clubs (global `ReceiptSeen`). | `submit_claim.rs` | `inv7_a_receipt_fingerprint_can_only_be_filed_once`, `inv7_the_fingerprint_is_global_across_clubs`, `inv7_a_rejected_receipt_stays_blocked` |
 | 8 | Non-members, inactive members and wrong submitters cannot file a claim. | `submit_claim.rs` | `inv8_only_active_members_can_submit_via_themselves_or_the_agent` |
 | 9 | Nobody can approve their own claim (`SelfApproval`). Added during the build, see [docs/DECISIONS.md](docs/DECISIONS.md). | `approve_claim.rs` | `inv9_an_approver_cannot_approve_their_own_claim` |
+| 10 | Without a human, at most the club's daily auto-pay cap can leave the vault per UTC day, even with a stolen agent key. The admin sets it with `set_daily_auto_cap` (0 = off); human approvals are never capped. | `agent_attest.rs`, `state.rs` (`auto_has_room`) | `a_stolen_agent_key_moves_at_most_the_daily_cap_per_day` |
 
-The suite is LiteSVM. `programs/kitty/tests/invariants.rs` holds 19 tests, and `programs/kitty/tests/lifecycle.rs` holds 14 more covering the instruction flow. `lifecycle.rs` includes a test named `token_2022_end_to_end`. Five unit tests in `state.rs` bring the total to 38. **Result on 28 Nov 2026: 38 of 38 pass** (command in [Status and test results](#status-and-test-results)). Some of these rules were also exercised on a real local validator by the end-to-end run: self-approval (`SelfApproval`, error 6016), a duplicate receipt (`ReceiptSeen`) and a paused club.
+The suite is LiteSVM. `programs/kitty/tests/invariants.rs` holds 27 tests, and `programs/kitty/tests/lifecycle.rs` holds 14 more covering the instruction flow. `lifecycle.rs` includes a test named `token_2022_end_to_end`. Seven unit tests in `state.rs` bring the total to 48. The payee's token account is created only when a claim is actually paid (`a_flagged_attest_does_not_create_the_payee_token_account`), and a token account other than the payee's own is refused (`a_wrong_payee_token_account_is_rejected`). **Result on 28 Nov 2026: 48 of 48 pass** (command in [Status and test results](#status-and-test-results)). Some of these rules were also exercised on a real local validator by the end-to-end run: self-approval (`SelfApproval`, error 6016), a duplicate receipt (`ReceiptSeen`) and a paused club.
 
 ## AI agent (`agent/`)
 
@@ -285,6 +292,12 @@ The suite is LiteSVM. `programs/kitty/tests/invariants.rs` holds 19 tests, and `
 | Grant CSV | Downloadable report for a club, with sponsor attribution columns and a per-sponsor section (`?section=sponsors`). | `web/src/app/api/clubs/[id]/report/route.ts` | Built. |
 | Approval blinks (Solana Actions) | Approve or reject a pending claim from any Actions-aware wallet. `GET/POST /api/actions/approve/:claimId` returns an unsigned transaction with exactly one `approve_claim` (or `reject_claim`), simulated first. `/done` checks the confirmed transaction on chain before recording it, once. `/actions.json` and the Actions CORS headers are served. The claim card shows the action URL, the `solana-action:` link and a QR code. | `web/src/server/approve-action.ts`, `web/src/server/actions.ts`, `web/src/app/api/actions/`, `web/src/app/actions.json/route.ts`, `ApprovalBlink` in `web/src/components/claim-card.tsx` | Built and tested locally by a script that plays the wallet and refuses to sign anything unexpected (12 of 12). Unfurling on X or Telegram needs a public HTTPS URL, so it is not shown in this local build. Not tried with a real wallet app. |
 | Sponsor-earmarked deposits | A deposit names its sponsor and can be earmarked to categories. The tag is an SPL Memo in the same transaction as the deposit. The server re-reads depositor, amount and memo from the chain and rejects mismatches. Paid claims are attributed to sponsors by a published rule: earmarked sponsors first, then general ones, pro-rata, in integer micro-USDC. The proof page lists each sponsor, and `/c/:id/sponsors/:slug` is a printable sponsor report. | `web/src/lib/sponsors.ts` (the rule), `web/src/lib/sponsor-memo.ts`, `web/src/server/deposit-verify.ts`, `web/src/server/sponsor-view.ts`, `web/src/components/sponsors.tsx`, `web/src/app/c/[clubId]/sponsors/[slug]/page.tsx`, `supabase/migrations/0003_deposit_once.sql` | Built. It is an accounting view: on chain the vault is one pool. Print layout checked on screen only. |
+| Tamper-evident books | The admin closes a period (a month or a date range). The app builds a sha256 Merkle tree over every claim decided and every deposit recorded in it, and the admin signs one transaction with an SPL Memo `kitty:close:v1:{club, from, to, root, counts, totals}`. The server re-reads the memo from the chain and refuses a root that differs from the database. The proof page's **Verify** recomputes the root in the browser, reads the memo from the RPC and says either "Matches the root anchored on chain" or "Changed since close" with the records that changed. Auditors download a JSON bundle and check it with `npm run verify:bundle -- bundle.json --rpc <url>`, which needs only an RPC: root, memo signer, every claim account and every payout transfer. | `web/src/lib/ledger-close.ts`, `web/src/server/close-verify.ts`, `web/src/app/api/clubs/[id]/close/`, `web/src/app/api/clubs/[id]/closes/`, `web/src/components/close-period.tsx`, `web/src/components/closed-periods.tsx`, `web/scripts/verify-bundle.ts` | Built. `close:local` changes a closed claim's amount in the database and both the proof API and the offline verifier catch it. The dashboard card and the Verify button were checked by their API, not clicked through. |
+| Daily auto-pay cap | The admin sets a club-wide limit on what the agent may pay without a human per UTC day (`set_daily_auto_cap`, 0 = off). Once it is reached, approved claims wait for approvers like any above-limit claim, with a "Waiting: daily auto-pay cap reached" badge. The dashboard shows "Auto-paid today X of Y USDC" and the proof page says "Without a human, at most Y USDC can leave per day". | `programs/kitty/src/instructions/set_daily_auto_cap.rs`, `agent_attest.rs`, `web/src/lib/kitty-program.ts`, `web/src/app/c/[clubId]/page.tsx` | Built and on chain (invariant 10, e2e check n). The demo club runs with a 100 USDC/day cap. The what-if simulator does not model it yet. |
+| Chain reconciler | The chain is the source of truth. The app reads every Claim account of a club (`getProgramAccounts`), compares it with the database, and replays any decision it never heard about (an approval sent from a wallet that never reported back, a blink used without its callback) through the normal recording path, with the real signatures and `source: chain-sync`. Orphans, missing accounts and vault gaps are reported. Public dry run, staff repair, and a quiet auto-heal when a club is opened. | `web/src/server/reconcile.ts`, `web/src/app/api/clubs/[id]/reconcile/route.ts`, `web/src/components/chain-sync.tsx`, `web/scripts/reconcile.ts` | Built. `reconcile:check` approves and rejects claims straight on chain without telling the app, then checks the repair. |
+| History-aware anomaly signals | Three deterministic checks that use the club's own history: `AMOUNT_OUTLIER` (robust z-score against the category's paid claims), `NEW_VENDOR_HIGH_AMOUNT` and `CLAIM_BURST`. Each needs enough history (5 samples) and is info level with a small risk weight, so none flags a clean claim on its own. The reason text carries the numbers. | `agent/src/checks/anomaly.ts`, `agent/src/policy.ts`, `web/src/server/claim-history.ts` | Built, 23 new agent tests. Silent in young clubs (the demo club stays below the thresholds). |
+| Policy what-if | Before changing a rule, staff see what it would have done: the deterministic rules are replayed over past claims under the proposed auto-pay limit, blocked keywords, date window and category caps, with per-claim before and after and the totals. The AI extraction is not re-run, and the panel says so. | `agent/src/simulate.ts`, `web/src/app/api/clubs/[id]/policy/simulate/route.ts`, `web/src/components/policy-whatif.tsx` | Built. |
+| Appeals | A member can appeal an AI flag once, with a short note, while the claim is pending. Approvers see it next to the AI reasons (web and phone) and get a phone alert. The note is stored privately on the claim; the public feed only says that an appeal happened. | `web/src/app/api/claims/[id]/appeal/route.ts`, `web/src/lib/appeal.ts`, `web/src/components/claim-card.tsx`, `mobile/src/features/claims/appeal-box.tsx` | Built. The phone screens were not opened on the emulator (see Phone). |
 
 ## Phone (Solana Mobile)
 
@@ -310,6 +323,7 @@ More screenshots in [docs/screenshots/](docs/screenshots/): a claim queued while
 - The Approvals tab shows the AI reasons, the risk score and the receipt photo. "Approve and sign" sends `approve_claim` through MWA. With approver 1 signing from the laptop (`demo:approve`), the phone's signature released a 120 USDC payout, and the card changed to Paid with a payout link. An 18.00 USDC claim was paid the same way.
 - On the member's own claim, the approve button is disabled ("This is your own claim: another approver has to decide").
 - A failed submit shows a retry card (Try again, Dismiss) and keeps the form. A wallet error shows inline with Try again. The session persists across app restarts (`expo-secure-store`).
+- **Fingerprint before approving** (built, not yet tried on the emulator). Before the wallet opens for an approve or reject, the phone asks for device authentication when it has a screen lock; a cancelled or failed check never opens the wallet. A switch on Activity turns it off.
 - **Offline-safe sending.** With the API unreachable, a claim is kept on the phone (the photo is copied to app storage) and a banner says "1 claim waiting to send", with Send now and Discard. It was sent by itself once the connection came back, also after a force-stop and after an offline cold start. If the request went out but no answer came back, the claim is marked "Sent — not confirmed" and is never re-sent automatically; "Check Activity" found it on the server.
 - **Deep links.** `kitty://approve/<claimId>` and a tapped approver notification open Approvals scrolled to that claim with a highlight, from a running app and from a cold start. `kitty://join/<code>` opens the join screen.
 - Tapping the shortened wallet on Activity shows the full address and copies it.
@@ -335,21 +349,21 @@ Each track lists the product idea, the user flow and where to look in the code. 
 - **Product.** A club treasury on Solana. Members file receipts, an AI agent checks them, and the program enforces the limits and pays USDC.
 - **Flow.** Set up the club, file a claim, agent verdict and attestation, auto-pay or approval, public proof.
 - **Where.** `programs/kitty/src/lib.rs`, `web/src/server/claim-flow.ts`, `web/src/server/solana.ts` (`relayClaim`), `mobile/src/app/(tabs)/approvals.tsx`, `web/src/app/c/[clubId]/proof/page.tsx`.
-- **Status.** The core flow runs end to end on the local validator: 17 of 17 checks pass (see [Status and test results](#status-and-test-results)). It covers auto-pay in one transaction, a 2-of-2 approval payout, a blocked self-approval, a rejected duplicate, flagged AI-forged receipts and a paused club. Approvers can also act from any Solana wallet through an approval blink (Solana Actions), checked by `npm run actions:local` (12 of 12). Devnet program ID and live link: `[TBD: pending founder go-ahead]`.
+- **Status.** The core flow runs end to end on the local validator: 19 of 19 checks pass (see [Status and test results](#status-and-test-results)). It covers auto-pay in one transaction, a 2-of-2 approval payout, a blocked self-approval, a rejected duplicate, flagged AI-forged receipts and a paused club. Approvers can also act from any Solana wallet through an approval blink (Solana Actions), checked by `npm run actions:local` (12 of 12). The books are tamper-evident (a period's Merkle root is anchored on chain in a memo and re-verified on the proof page), and the app heals itself from the chain when a client never reported a decision. Devnet program ID and live link: `[TBD: pending founder go-ahead]`.
 
 ### DeFi
 
 - **Product.** A USDC vault per club, with per-category budgets (cap and optional period), an auto-pay limit and M-of-N approvals. Payouts are PDA-signed transfers to fixed addresses.
 - **Flow.** The sponsor deposits. The agent auto-pays within the limit. Larger claims need M approvals. The payout goes to the member's fixed payout address.
 - **Where.** `programs/kitty/src/state.rs` (`Budget::roll`, `Budget::has_room`), `instructions/deposit.rs`, `instructions/set_budget.rs`, `instructions/agent_attest.rs` (auto-pay), `instructions/approve_claim.rs` (bitmap, epoch, threshold), `instructions/payout.rs` (`transfer_checked` signed by the Club PDA).
-- **Status.** Implemented and tested: 38 of 38 program tests pass (19 invariant, 14 lifecycle, 5 unit). On the local validator, a 2-of-2 approval released a 120 USDC payout and a small claim auto-paid. The USDC is a local **test mint** created by `cd web && npm run seed:local` (`web/scripts/seed-localnet.ts`). It is not real USDC. Sponsors can tag a deposit with an SPL Memo in the same transaction (name and category earmark); the server verifies it against the chain and the proof page shows what each sponsor's money paid for, by a published pro-rata rule (`npm run sponsors:local`, 12 of 12). Devnet payout transaction `[TBD: pending founder go-ahead]`.
+- **Status.** Implemented and tested: 48 of 48 program tests pass (27 invariant, 14 lifecycle, 7 unit). A club-wide daily auto-pay cap bounds what the agent can pay without a human per day (invariant 10), and the payee's token account is created only on an actual payout. On the local validator, a 2-of-2 approval released a 120 USDC payout and a small claim auto-paid. The USDC is a local **test mint** created by `cd web && npm run seed:local` (`web/scripts/seed-localnet.ts`). It is not real USDC. Sponsors can tag a deposit with an SPL Memo in the same transaction (name and category earmark); the server verifies it against the chain and the proof page shows what each sponsor's money paid for, by a published pro-rata rule (`npm run sponsors:local`, 12 of 12). Devnet payout transaction `[TBD: pending founder go-ahead]`.
 
 ### Agentic
 
 - **Product.** An AI agent with bounded authority. It reads receipts and attests verdicts. It cannot move funds to anyone the admin did not fix, cannot exceed limits and cannot change policy.
 - **Flow.** Agent reads, code decides, verdict hash goes on-chain, approvers see the same verdict.
 - **Where.** `agent/src/pipeline.ts`, `agent/src/policy.ts` (`decide`), `agent/src/extract/claude.ts`, `agent/src/hashing.ts`, `programs/kitty/src/instructions/agent_attest.rs`, `web/src/server/solana.ts` (one transaction per claim).
-- **Status.** The decision code and the injection test are in place (318 agent tests pass). The agent's bounded authority is tested in the program (invariant 1), and the end-to-end run confirms the on-chain `verdict_hash` equals the hash of the stored verdict. Claude extraction is implemented but **mock until a key is added**: the demo runs on a labelled mock reader. `[TBD: live extraction record once ANTHROPIC_API_KEY is set]`.
+- **Status.** The decision code and the injection test are in place (341 agent tests pass, including history-aware anomaly signals and the policy what-if simulator). The agent's bounded authority is tested in the program (invariant 1), and the end-to-end run confirms the on-chain `verdict_hash` equals the hash of the stored verdict. Claude extraction is implemented but **mock until a key is added**: the demo runs on a labelled mock reader. `[TBD: live extraction record once ANTHROPIC_API_KEY is set]`.
 
 ### Firecrawl
 
@@ -384,7 +398,7 @@ Each track lists the product idea, the user flow and where to look in the code. 
 - **Product.** The whole stack runs on one machine. This is for hub demos without a public cluster.
 - **Where.** `docker/Dockerfile.anchor`, `docker/run.sh`, `scripts/localnet.sh`, `scripts/build-apk.sh`, `scripts/phone-setup.sh`, `web/scripts/` (`seed-localnet.ts`, `demo-reset.ts`, `e2e-localnet.ts`), `web/.env.example` (localnet defaults), `web/src/server/dev-wallets.ts` (localnet-only dev wallets).
 - **Hub.** `[TBD: hub name, from the founder]`
-- **Status.** The local run is done: validator, Supabase, web app, demo club and phone all run on one PC (see [Run it locally](#run-it-locally)). The end-to-end test passes 17 of 17. The hub name is still `[TBD]`.
+- **Status.** The local run is done: validator, Supabase, web app, demo club and phone all run on one PC (see [Run it locally](#run-it-locally)). The end-to-end test passes 19 of 19. The hub name is still `[TBD]`.
 
 ## Live vs simulated
 
@@ -464,7 +478,7 @@ bash scripts/build-apk.sh         # APK without any cloud service. ABIS=x86_64 f
 cd mobile && npm install && npm run android    # or: dev build, prebuild + Gradle + install + Metro
 ```
 
-**Program tests** (LiteSVM, in `programs/kitty/tests`). 38 of 38 passed on 28 Nov 2026 with these limits on Docker:
+**Program tests** (LiteSVM, in `programs/kitty/tests`). 48 of 48 passed on 28 Nov 2026 with these limits on Docker:
 
 ```bash
 KITTY_DOCKER_CPUS=4 KITTY_DOCKER_MEM=6g bash docker/run.sh "cargo test -p kitty -- --test-threads=4"
@@ -508,7 +522,6 @@ These come from [docs/IDEAS.md](docs/IDEAS.md) and the build notes.
 - Mirror each verdict as a Solana Attestation Service (SAS) record. The program ID is not verified yet, so this is parked.
 - Squads multisig as the admin key. Not tested.
 - Remote push notifications (FCM) for approvers.
-- Skip creating the payee's token account when an attest does not pay. Today `agent_attest` creates it with `init_if_needed`, so the agent pays that rent even for a flagged claim. Needs a program change and new clients.
 - Pay a vendor directly with a Solana Pay QR for pre-approved spend, while keeping the approval rules.
 - Confidential SPL tokens for private payouts.
 
