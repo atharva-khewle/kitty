@@ -139,8 +139,10 @@ export function createSupabaseStore(): Store {
         .single();
       return must(r, "addEvent") as EventRow;
     },
-    async listEvents(clubId, limit = 100) {
-      const r = await db().from("events").select("*").eq("club_id", clubId).order("id", { ascending: false }).limit(limit);
+    async listEvents(clubId, limit = 100, kinds) {
+      let q = db().from("events").select("*").eq("club_id", clubId);
+      if (kinds) q = q.in("kind", [...kinds]);
+      const r = await q.order("id", { ascending: false }).limit(limit);
       return must(r, "listEvents") as EventRow[];
     },
 

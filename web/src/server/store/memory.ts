@@ -196,8 +196,9 @@ async function seed(m: Mem) {
   });
 
   addEventSync(m, { club_id: club.id, kind: "club_created", data: { simulated: true } }, at(9));
-  addEventSync(m, { club_id: club.id, kind: "deposit", data: { amount_minor: usdc(1000), from: DEMO_SPONSOR, simulated: true } }, at(8));
-  addEventSync(m, { club_id: club.id, kind: "deposit", data: { amount_minor: usdc(500), from: DEMO_SPONSOR, simulated: true } }, at(4));
+  // two sponsor-tagged deposits from FICTIONAL sponsors (simulated: no transaction, so no on-chain memo)
+  addEventSync(m, { club_id: club.id, kind: "deposit", data: { amount_minor: usdc(1000), from: DEMO_SPONSOR, simulated: true, sponsor: "Campus Tech Fund", sponsor_slug: "campus-tech-fund", earmark: [], memo: null } }, at(8));
+  addEventSync(m, { club_id: club.id, kind: "deposit", data: { amount_minor: usdc(500), from: DEMO_SPONSOR, simulated: true, sponsor: "Alumni Circle", sponsor_slug: "alumni-circle", earmark: [0], memo: null } }, at(8));
 
   type Seed = {
     vendor: string;
@@ -515,9 +516,9 @@ export function createMemoryStore(): Store {
     async addEvent(e) {
       return addEventSync(await ready(), e);
     },
-    async listEvents(clubId, limit = 100) {
+    async listEvents(clubId, limit = 100, kinds) {
       const m = await ready();
-      return m.events.filter((e) => e.club_id === clubId).slice(-limit).reverse();
+      return m.events.filter((e) => e.club_id === clubId && (!kinds || kinds.includes(e.kind))).slice(-limit).reverse();
     },
 
     duplicateStore(): DuplicateStore {

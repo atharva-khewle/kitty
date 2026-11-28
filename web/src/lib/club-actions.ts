@@ -14,6 +14,7 @@ import {
   getSetBudgetInstructionAsync,
   getSetPausedInstructionAsync,
 } from "./kitty-program";
+import { encodeSponsorMemo, memoInstruction } from "./sponsor-memo";
 import { createRpc, sendInstructions } from "./tx";
 
 export interface TxStep {
@@ -89,9 +90,21 @@ export async function addMemberOnchain(a: { signer: TransactionSigner; club: str
   return (await sendInstructions({ rpc: createRpc(), payer: a.signer, instructions: [ix] })).signature;
 }
 
-export async function depositOnchain(a: { signer: TransactionSigner; club: string; mint: string; amountMinor: number }): Promise<string> {
+/**
+ * Deposit USDC into the club's vault. With `sponsor`, an SPL Memo `kitty:sponsor:v1:{name, earmark}` goes into the SAME
+ * transaction, so the tag is permanently tied to this deposit on chain. Without it the deposit is untagged ("Unattributed").
+ */
+export async function depositOnchain(a: {
+  signer: TransactionSigner;
+  club: string;
+  mint: string;
+  amountMinor: number;
+  sponsor?: { name: string; earmark: number[] };
+}): Promise<string> {
   const ix = await getDepositInstructionAsync({ depositor: a.signer, club: address(a.club), mint: address(a.mint), amount: a.amountMinor });
-  return (await sendInstructions({ rpc: createRpc(), payer: a.signer, instructions: [ix] })).signature;
+  const instructions = [ix];
+  if (a.sponsor) instructions.push(memoInstruction(encodeSponsorMemo(a.sponsor).memo, a.signer));
+  return (await sendInstructions({ rpc: createRpc(), payer: a.signer, instructions })).signature;
 }
 
 export async function setPausedOnchain(a: { signer: TransactionSigner; club: string; paused: boolean }): Promise<string> {

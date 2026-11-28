@@ -12,6 +12,9 @@
     "typecheck:scripts": "tsc --noEmit -p scripts",
     "seed:local": "tsx scripts/seed-localnet.ts",
     "e2e:local": "tsx scripts/e2e-localnet.ts",
+    "test:sponsors": "tsx scripts/test-sponsors.ts",
+    "sponsors:local": "tsx scripts/check-sponsors.ts",
+    "actions:local": "tsx scripts/check-actions.ts",
     "demo:reset": "tsx scripts/demo-reset.ts",
     "demo:phone": "tsx scripts/demo-phone.ts",
     "demo:approve": "tsx scripts/demo-approve.ts"

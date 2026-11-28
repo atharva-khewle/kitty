@@ -5,22 +5,27 @@
  *
  *   1. fresh local validator             bash scripts/localnet.sh up        (wipes the chain)
  *   2. fresh local database              npx supabase@3.4.0 db reset        (wipes Supabase, re-applies migrations)
- *   3. seed                              npm run seed:local                 (keys, test USDC, demo club, deposit)
- *   4. a curated set of claims for "Dev3pack Build Station — Demo", filed through the REAL API
- *   5. event page numbers for the club   (mock event, 42 attendees) so cost-per-attendee shows
+ *   3. seed                              npm run seed:local                 (keys, test USDC, demo club; no deposit: see 4)
+ *   4. two sponsor-tagged deposits       "Campus Tech Fund" 1,000 USDC (general) and "Alumni Circle" 500 USDC (earmarked to
+ *      Food), FICTIONAL sponsors; each is one transaction [deposit + SPL Memo `kitty:sponsor:v1:{...}`], recorded via the API
+ *   5. a curated set of claims for "Dev3pack Build Station — Demo", filed through the REAL API
+ *   6. event page numbers for the club   (mock event, 42 attendees) so cost-per-attendee shows
  *
  * The running dev server is reused, never restarted or duplicated: the program id, test-USDC mint and agent key are
  * the same after every reset, so its environment stays valid. Nothing here touches a public cluster.
  *
- * Flags: --skip-infra   skip steps 1-3 (only valid on an untouched, freshly seeded stack; refuses to double-file)
+ * Flags: --skip-infra   skip steps 1-3 (only valid on an untouched, freshly seeded stack; refuses to double-file). Seed that stack with
+ *                        SEED_DEPOSIT_USDC=0 npm run seed:local, or its 1,500 USDC deposit stays untagged ("Unattributed").
  *        --phone <pubkey>  (or env PHONE_WALLET) also make the phone wallet an approver + member, as `npm run demo:phone` does
  */
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { BASE, clubDetail, fixtureBytes, http, loadActors, pubs, submitClaim, withNoise, type Json } from "./lib/api";
-import { REPO_ROOT, WEB_ROOT, loadEnvLocal, fmtUsdc, sleep, usdc, type Role } from "./lib/local";
+import { address } from "@solana/kit";
+import { REPO_ROOT, WEB_ROOT, createRpc, loadEnvLocal, fmtUsdc, programIdFromIdl, rpcUrl, sleep, usdc, type Role } from "./lib/local";
 import { printPhoneSetup, setupPhoneApprover } from "./lib/phone";
+import { depositTagged } from "./lib/sponsors";
 
 loadEnvLocal();
 const skipInfra = process.argv.includes("--skip-infra");
@@ -93,6 +98,12 @@ const PLAN: Planned[] = [
   { label: "AI-forged C2PA receipt (flagged)", who: "member2", fixture: "dinner-bill-synthetic-c2pa-ai.jpg", base: "dinner-bill-synthetic-c2pa-ai", amount: 30, category: FOOD, note: "Team dinner after the hackathon", expect: { status: "agent_flagged", outcome: "awaiting_approvals", reason: "AI_GENERATED_IMAGE" } },
 ];
 
+/** The demo's sponsors (FICTIONAL). Their deposits are made before any claim, so the claims draw on them in this order. */
+const DEMO_SPONSORS = [
+  { name: "Campus Tech Fund", amountUsdc: 1_000, earmark: [] as number[] },
+  { name: "Alumni Circle", amountUsdc: 500, earmark: [FOOD] },
+];
+
 async function main() {
   console.log(`Kitty demo reset   app ${BASE}`);
   await loadActors();
@@ -115,7 +126,8 @@ async function main() {
     await waitFor("Supabase REST API", async () => (await fetch(`${url}/rest/v1/clubs?select=id&limit=1`, { headers: { apikey: key, authorization: `Bearer ${key}` } })).ok, 120_000);
     await waitFor("Supabase storage", async () => (await fetch(`${url}/storage/v1/bucket/receipts`, { headers: { apikey: key, authorization: `Bearer ${key}` } })).ok, 120_000);
 
-    step(3, "seed (keys, test USDC, demo club, deposit)");
+    step(3, "seed (keys, test USDC, demo club; the deposit is made as two sponsor-tagged ones below)");
+    process.env.SEED_DEPOSIT_USDC = "0"; // inherited by the child process
     run("npx", ["tsx", "scripts/seed-localnet.ts"], WEB_ROOT, true);
   }
 
@@ -125,16 +137,40 @@ async function main() {
     fail("the app does not see the chain (AGENT_SECRET_KEY / program id / mint). It started before the seed wrote web/.env.local: restart `npm run dev` once, then run `npm run demo:reset` again");
   }
 
-  // ── 4. curated claims through the real API ───────────────────────────────
-  step(4, "file the curated claims for the demo club");
+  // ── 4. the demo club, and its sponsors ───────────────────────────────────
   const { getServiceClient } = await import("@/server/supabase");
   const db = getServiceClient();
-  const found = await db.from("clubs").select("id,name").like("name", `${DEMO_CLUB_PREFIX}%`).order("created_at", { ascending: false }).limit(1);
-  const club = (found.data as { id: string; name: string }[] | null)?.[0];
+  const found = await db.from("clubs").select("id,name,pda").like("name", `${DEMO_CLUB_PREFIX}%`).order("created_at", { ascending: false }).limit(1);
+  const club = (found.data as { id: string; name: string; pda: string | null }[] | null)?.[0];
   if (!club) fail("the demo club is not in Supabase (did the seed run?)");
   const existing = await clubDetail(club!.id, "admin");
   if (existing.claims.length > 0) fail(`the demo club already has ${existing.claims.length} claims; run \`npm run demo:reset\` without --skip-infra to start from a clean chain and database`);
 
+  // tagged deposits BEFORE any claim (a claim is charged to the sponsor balances that exist when it is paid)
+  step(4, `sponsor deposits: ${DEMO_SPONSORS.map((s) => `${s.name} ${s.amountUsdc.toLocaleString("en-US")}${s.earmark.length ? " (Food only)" : ""}`).join(" + ")} USDC`);
+  if (!club!.pda) fail("the demo club has no on-chain account (did the seed run against a live chain?)");
+  if (existing.totals.depositedMinor > 0) {
+    // an older seed (or a manual deposit) already funded the vault without a sponsor tag; a memo cannot be added to a past transaction
+    console.log(`  note: the vault already holds ${fmtUsdc(existing.totals.depositedMinor)} USDC deposited without a sponsor tag: it shows as "Unattributed". For the tagged demo sponsors start from a fresh stack: run \`npm run demo:reset\` without --skip-infra.`);
+  } else {
+    for (const sp of DEMO_SPONSORS) {
+      const r = await depositTagged({
+        rpc: createRpc(rpcUrl()),
+        programId: programIdFromIdl(),
+        clubPda: address(club!.pda!),
+        mint: address(cfg.usdcMint as string),
+        clubDbId: club!.id,
+        who: "sponsor",
+        amountMinor: usdc(sp.amountUsdc),
+        sponsor: { name: sp.name, earmark: sp.earmark },
+      });
+      if (r.res.status !== 200 || !r.res.json?.ok) fail(`deposit for ${sp.name}: HTTP ${r.res.status} ${r.res.text.slice(0, 300)}`);
+      console.log(`  ok   ${sp.name.padEnd(18)} ${fmtUsdc(usdc(sp.amountUsdc)).padStart(10)} USDC  ${sp.earmark.length ? "earmarked: Food" : "general        "}  tx ${r.sig.slice(0, 10)}…  memo ${r.memo}`);
+    }
+  }
+
+  // ── 5. curated claims through the real API ───────────────────────────────
+  step(5, "file the curated claims for the demo club");
   const filed: { p: Planned; id: string; sig: string | null; reasons: string[]; risk: number }[] = [];
   const submit = async (p: Planned, bytes: Uint8Array) => {
     const r = await submitClaim({ clubDbId: club!.id, who: p.who, bytes, filename: `${p.base}${TOKEN}.jpg`, amountUsdc: p.amount, categoryId: p.category, note: p.note });
@@ -160,7 +196,7 @@ async function main() {
   if (!dupOk) fail(`duplicate re-submission: expected rejected/rejected_duplicate, got ${dup.status}/${dup.outcome}`);
 
   // ── 5. event page numbers ────────────────────────────────────────────────
-  step(5, "link the event page (mock numbers: 42 attendees)");
+  step(6, "link the event page (mock numbers: 42 attendees)");
   const { createSupabaseStore } = await import("@/server/store/supabase");
   const store = createSupabaseStore();
   const day = new Date(Date.now() - 5 * 86_400_000).toISOString().slice(0, 10);

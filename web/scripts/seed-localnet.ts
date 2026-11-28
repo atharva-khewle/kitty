@@ -8,6 +8,8 @@
  *         (localnet)" mint (stable address: keypair kept in keys/local/usdc-mint.json), the demo club on chain
  *         (init_club, 4 budgets, 2 members, 1,500 deposit), its mirror in local Supabase, and the three
  *         chain variables in web/.env.local. Prints public keys only.
+ *         SEED_DEPOSIT_USDC=0 seeds the club WITHOUT the 1,500 deposit (demo:reset does that, then makes two sponsor-tagged
+ *         deposits instead). The default deposit is untagged, so it shows as "Unattributed".
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -65,7 +67,10 @@ const CATEGORIES = [
 ];
 const AUTO_PAY_LIMIT = Number(usdc(25));
 const SPONSOR_MINT = usdc(5_000);
-const DEPOSIT = usdc(1_500);
+/** USDC the seed deposits from the sponsor wallet (0 = none: demo:reset makes its own sponsor-tagged deposits) */
+const DEPOSIT_USDC = Number(process.env.SEED_DEPOSIT_USDC ?? 1_500);
+if (!Number.isFinite(DEPOSIT_USDC) || DEPOSIT_USDC < 0) throw new Error(`SEED_DEPOSIT_USDC must be a USDC amount, got "${process.env.SEED_DEPOSIT_USDC}"`);
+const DEPOSIT = usdc(DEPOSIT_USDC);
 
 const log = (m: string) => console.log(m);
 
@@ -261,7 +266,14 @@ async function mirrorToSupabase(a: {
     for (const [i, c] of CATEGORIES.entries()) {
       await store.addEvent({ club_id: clubRow.id, kind: "budget_set", data: { category_id: c.id, name: c.name, cap_minor: c.capMinor, period_secs: c.periodSecs, simulated: false }, tx_sig: a.txs.budgets[0] && i === 0 ? a.txs.budgets[0] : null });
     }
-    await store.addEvent({ club_id: clubRow.id, kind: "deposit", data: { amount_minor: Number(DEPOSIT), from: "sponsor", simulated: false }, tx_sig: a.txs.deposit ?? null });
+    if (DEPOSIT > 0n) {
+      await store.addEvent({
+        club_id: clubRow.id,
+        kind: "deposit",
+        data: { amount_minor: Number(DEPOSIT), from: "sponsor", simulated: false, sponsor: "Unattributed", sponsor_slug: "unattributed", earmark: [], memo: null },
+        tx_sig: a.txs.deposit ?? null,
+      });
+    }
   } else if (JSON.stringify(clubRow.policy_json) !== JSON.stringify(policy) || clubRow.mint !== a.mint || clubRow.pda !== a.clubPda) {
     await db.from("clubs").update({ policy_json: policy, mint: a.mint, pda: a.clubPda, agent_wallet: a.signers.agent }).eq("id", clubRow.id);
   }

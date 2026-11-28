@@ -10,10 +10,12 @@ import { AskTreasury } from "@/components/ask-treasury";
 import { AddrLink, CopyButton, Section } from "@/components/bits";
 import { ClaimCard } from "@/components/claim-card";
 import { BurnDown, CostPerAttendee, EventLinkForm, TrustCard } from "@/components/extras";
+import { SponsorTotalsCard, useSponsorView } from "@/components/sponsors";
 import { Badge, Button, Card, CardBody, CardHeader, EmptyState, Field, Input, Notice, Progress, Skeleton, Stat } from "@/components/ui";
 import { useApi, useAppConfig, useClubLive } from "@/lib/api";
 import { addMemberOnchain, approveClaimOnchain, depositOnchain, rejectClaimOnchain, setPausedOnchain } from "@/lib/club-actions";
 import { describeTxError } from "@/lib/kitty-errors";
+import { checkSponsorName, SPONSOR_NAME_MAX } from "@/lib/sponsors";
 import type { EventRow, PublicClaim } from "@/lib/types";
 import { formatUsdc, parseUsdc } from "@/lib/usdc";
 import { useKittyWallet } from "@/lib/wallet/context";
@@ -41,7 +43,7 @@ function eventLine(e: EventRow): string {
   const d = e.data as Record<string, unknown>;
   switch (e.kind) {
     case "deposit":
-      return `${formatUsdc(Number(d.amount_minor ?? 0))} USDC deposited`;
+      return `${formatUsdc(Number(d.amount_minor ?? 0))} USDC deposited${typeof d.sponsor === "string" ? ` by ${d.sponsor}` : ""}`;
     case "paid":
       return `${formatUsdc(Number(d.amount_minor ?? 0))} USDC paid${d.via === "auto" ? " automatically" : " after approvals"}`;
     case "attested":
@@ -64,10 +66,13 @@ export default function DashboardPage({ params }: { params: Promise<{ clubId: st
   const cfg = useAppConfig();
   const live = useClubLive(clubId, { auth: true });
   const { data, error, loading, refresh } = live;
+  const sponsors = useSponsorView(clubId, { refreshKey: `${data?.totals.depositedMinor}:${data?.totals.paidMinor}:${data?.claims.length}` });
 
   const [busyClaim, setBusyClaim] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [deposit, setDeposit] = useState("");
+  const [sponsorName, setSponsorName] = useState("");
+  const [earmark, setEarmark] = useState<number[]>([]);
   const [newMember, setNewMember] = useState({ wallet: "", payout: "", name: "" });
 
   const club = data?.club;
@@ -129,20 +134,26 @@ export default function DashboardPage({ params }: { params: Promise<{ clubId: st
     if (!club) return;
     const amount = parseUsdc(deposit);
     if (amount === null) return toast.error("Enter a USDC amount like 25 or 12.5");
+    const name = checkSponsorName(sponsorName);
+    if (!name.ok) return toast.error(name.error);
+    // the tag the sponsor commits to: it goes into the deposit transaction as a memo, and the server re-reads it from the chain
+    const sponsor = { name: name.value, earmark: [...earmark].sort((a, b) => a - b) };
     setBusyAction("deposit");
     try {
       let txSig: string | undefined;
       if (chainLive) {
         const signer = await requireSigner();
         if (!cfg?.usdcMint) throw new Error("USDC mint is not configured");
-        txSig = await depositOnchain({ signer: signer!, club: club.pda!, mint: cfg.usdcMint, amountMinor: amount });
+        txSig = await depositOnchain({ signer: signer!, club: club.pda!, mint: cfg.usdcMint, amountMinor: amount, sponsor });
       } else if (!wallet.address) {
         throw new Error("Connect a wallet first.");
       }
-      await api.post(`/api/clubs/${club.id}/action`, { action: "deposit", amountMinor: amount, txSig });
+      await api.post(`/api/clubs/${club.id}/action`, { action: "deposit", amountMinor: amount, txSig, sponsor });
       setDeposit("");
+      setSponsorName("");
+      setEarmark([]);
       await refresh();
-      toast.success(chainLive ? "Deposit confirmed" : "Simulated deposit recorded");
+      toast.success(chainLive ? `Deposit confirmed for ${name.value}` : "Simulated deposit recorded");
     } catch (e) {
       toast.error(describeTxError(e));
     } finally {
@@ -319,16 +330,37 @@ export default function DashboardPage({ params }: { params: Promise<{ clubId: st
           <CostPerAttendee detail={data} />
           {isAdmin ? <EventLinkForm key={club.event?.url ?? "none"} clubId={club.id} currentUrl={club.event?.url ?? null} onSaved={refresh} /> : null}
           <Card>
-            <CardHeader title="Fund the vault" subtitle={chainLive ? "Deposits USDC from your wallet." : "Simulated: no chain configured."} />
+            <CardHeader title="Fund the vault" subtitle={chainLive ? "Deposits USDC from your wallet, tagged with the sponsor." : "Simulated: no chain configured."} />
             <CardBody className="space-y-3">
+              <Field label="Sponsor name" hint={chainLive ? "Written into the deposit transaction as a memo, so the sponsor can point at it." : undefined}>
+                <Input value={sponsorName} onChange={(e) => setSponsorName(e.target.value)} maxLength={SPONSOR_NAME_MAX} placeholder="e.g. Campus Tech Fund" />
+              </Field>
               <Field label="Amount (USDC)">
                 <Input inputMode="decimal" value={deposit} onChange={(e) => setDeposit(e.target.value)} placeholder="25" />
               </Field>
-              <Button className="w-full" onClick={doDeposit} loading={busyAction === "deposit"} disabled={!wallet.address || !deposit}>
+              <fieldset className="space-y-1.5">
+                <legend className="text-sm font-medium">Earmark (optional)</legend>
+                <p className="text-xs text-muted">{earmark.length ? "This money pays only for the ticked categories (and is used first for them)." : "Nothing ticked: this money can pay for any category."}</p>
+                <div className="flex flex-wrap gap-x-4 gap-y-1">
+                  {club.policy.categories.map((c) => (
+                    <label key={c.id} className="inline-flex items-center gap-1.5 text-sm">
+                      <input
+                        type="checkbox"
+                        className="size-4 accent-primary"
+                        checked={earmark.includes(c.id)}
+                        onChange={(e) => setEarmark((cur) => (e.target.checked ? [...cur, c.id] : cur.filter((x) => x !== c.id)))}
+                      />
+                      {c.name}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              <Button className="w-full" onClick={doDeposit} loading={busyAction === "deposit"} disabled={!wallet.address || !deposit || !sponsorName.trim()}>
                 {chainLive ? "Deposit" : "Record simulated deposit"}
               </Button>
             </CardBody>
           </Card>
+          <SponsorTotalsCard view={sponsors.view} />
 
           {isAdmin || isApprover ? (
             <Card>

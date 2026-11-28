@@ -66,7 +66,8 @@ export interface Store {
   listClaims(clubId: string): Promise<ClaimRow[]>;
 
   addEvent(e: NewEvent): Promise<EventRow>;
-  listEvents(clubId: string, limit?: number): Promise<EventRow[]>;
+  /** newest first; `kinds` narrows to those event kinds (e.g. deposits and payouts, which must never fall off a busy club's window) */
+  listEvents(clubId: string, limit?: number, kinds?: readonly string[]): Promise<EventRow[]>;
 
   duplicateStore(): DuplicateStore;
   stats(): Promise<Stats>;

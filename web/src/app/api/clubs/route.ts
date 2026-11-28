@@ -1,5 +1,6 @@
 import { address, isAddress } from "@solana/kit";
 import { fetchMaybeClub, findClubPda } from "@/lib/kitty-program";
+import { UNATTRIBUTED_NAME, UNATTRIBUTED_SLUG } from "@/lib/sponsors";
 import { authenticate } from "@/server/auth";
 import { chainLive, programId } from "@/server/env";
 import { HttpError, int, json, readJson, route, str } from "@/server/http";
@@ -77,7 +78,13 @@ export const POST = route(async (req: Request) => {
   }
   const dep = body.depositMinor ? int(body.depositMinor, "depositMinor", { min: 1 }) : 0;
   if (dep > 0) {
-    await store.addEvent({ club_id: club.id, kind: "deposit", data: { amount_minor: dep, from: adminWallet, simulated: sim }, tx_sig: body.txs?.deposit ?? null });
+    // the setup deposit carries no sponsor tag: it is recorded as "Unattributed" (sponsors tag later deposits from the dashboard)
+    await store.addEvent({
+      club_id: club.id,
+      kind: "deposit",
+      data: { amount_minor: dep, from: adminWallet, simulated: sim, sponsor: UNATTRIBUTED_NAME, sponsor_slug: UNATTRIBUTED_SLUG, earmark: [], memo: null },
+      tx_sig: body.txs?.deposit ?? null,
+    });
   }
   return json({ club: { id: club.id, name: club.name, invite_code: club.invite_code, simulated: sim } }, { status: 201 });
 });
