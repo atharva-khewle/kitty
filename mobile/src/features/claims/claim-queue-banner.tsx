@@ -95,7 +95,7 @@ export function ClaimQueueBanner() {
         ))}
         {anySending ? (
           <View className="mt-2 flex-row items-center">
-            <ActivityIndicator color="#d97706" />
+            <ActivityIndicator color="#b8912c" />
             <Text className="ml-2 text-sm font-semibold text-gray-900 dark:text-white">Sending...</Text>
           </View>
         ) : (

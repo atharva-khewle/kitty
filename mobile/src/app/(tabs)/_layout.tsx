@@ -34,9 +34,9 @@ function TabsInner({ dark }: { dark: boolean }) {
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: '#f59e0b',
+        tabBarActiveTintColor: '#d4af37',
         tabBarInactiveTintColor: dark ? '#9ca3af' : '#6b7280',
-        tabBarStyle: { backgroundColor: dark ? '#0a0a0a' : '#ffffff', borderTopColor: dark ? '#1f2937' : '#e5e7eb' },
+        tabBarStyle: { backgroundColor: dark ? '#0a0a0b' : '#ffffff', borderTopColor: dark ? '#24221f' : '#e5e7eb' },
         tabBarLabelStyle: { fontSize: 12, fontWeight: '600' },
       }}
     >

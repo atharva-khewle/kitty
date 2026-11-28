@@ -1,2 +1,23 @@
 @import 'tailwindcss';
 @import 'uniwind';
+
+/* Kitty is black and gold (same palette as the web app). The app's accent classes use Tailwind's `amber` scale,
+   so that scale is redefined as gold here, and the dark grays are warmed towards black. */
+@theme {
+  --color-amber-50: #fbf6e6;
+  --color-amber-100: #f6ebc6;
+  --color-amber-200: #efdb97;
+  --color-amber-300: #e6c766;
+  --color-amber-400: #ddb94c;
+  --color-amber-500: #d4af37;
+  --color-amber-600: #b8912c;
+  --color-amber-700: #8f6f17;
+  --color-amber-800: #6f5410;
+  --color-amber-900: #4a390c;
+  --color-amber-950: #2a2006;
+
+  --color-gray-700: #3a3631;
+  --color-gray-800: #24221f;
+  --color-gray-900: #141416;
+  --color-gray-950: #0a0a0b;
+}

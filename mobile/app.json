@@ -4,7 +4,7 @@
     "slug": "kitty",
     "scheme": "kitty",
     "version": "0.1.0",
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "dark",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "web": {
@@ -14,7 +14,7 @@
       "package": "app.kitty.club",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#5B3DF5"
+        "backgroundColor": "#0A0A0B"
       },
       "permissions": ["android.permission.CAMERA", "android.permission.POST_NOTIFICATIONS"],
       "blockedPermissions": ["android.permission.RECORD_AUDIO"]

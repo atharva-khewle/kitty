@@ -107,7 +107,7 @@ export default function ApprovalsScreen() {
   if (clubQuery.isLoading && !club) {
     return (
       <Screen>
-        <ActivityIndicator color="#f59e0b" />
+        <ActivityIndicator color="#d4af37" />
       </Screen>
     )
   }
@@ -116,7 +116,7 @@ export default function ApprovalsScreen() {
     <Screen
       scrollRef={scrollRef}
       refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#f59e0b" colors={['#f59e0b']} />
+        <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#d4af37" colors={['#d4af37']} />
       }
     >
       <Title

@@ -51,7 +51,7 @@ export default function ActivityScreen() {
   return (
     <Screen
       refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#f59e0b" colors={['#f59e0b']} />
+        <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#d4af37" colors={['#d4af37']} />
       }
     >
       <Title sub={club?.name}>Activity</Title>
@@ -80,7 +80,7 @@ export default function ActivityScreen() {
       ) : null}
 
       <SectionLabel>Feed</SectionLabel>
-      {clubQuery.isLoading ? <ActivityIndicator color="#f59e0b" /> : null}
+      {clubQuery.isLoading ? <ActivityIndicator color="#d4af37" /> : null}
       {!clubQuery.isLoading && feed.length === 0 ? (
         <Muted>No activity yet. File a claim from the Claim tab.</Muted>
       ) : null}
@@ -159,7 +159,7 @@ export default function ActivityScreen() {
             value={fingerprint.on ?? true}
             disabled={fingerprint.on === null}
             onValueChange={fingerprint.set}
-            trackColor={{ true: '#f59e0b' }}
+            trackColor={{ true: '#d4af37' }}
           />
         </View>
       </Card>

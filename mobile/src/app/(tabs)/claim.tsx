@@ -229,7 +229,7 @@ export default function ClaimScreen() {
     return (
       <Screen>
         <ClaimQueueBanner />
-        <ActivityIndicator color="#f59e0b" />
+        <ActivityIndicator color="#d4af37" />
       </Screen>
     )
   }
@@ -324,7 +324,7 @@ export default function ClaimScreen() {
               </View>
             </View>
           ) : !permission ? (
-            <ActivityIndicator color="#f59e0b" />
+            <ActivityIndicator color="#d4af37" />
           ) : !permission.granted ? (
             <Card>
               <Text className="mb-1 text-base font-bold text-gray-900 dark:text-white">Camera access</Text>

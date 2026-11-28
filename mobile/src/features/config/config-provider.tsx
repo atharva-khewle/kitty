@@ -49,7 +49,7 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
     return (
       <View className="flex-1 items-center justify-center bg-gray-50 px-8 dark:bg-black">
         <Text className="text-5xl">🐱</Text>
-        <ActivityIndicator size="large" color="#f59e0b" style={{ marginTop: 16 }} />
+        <ActivityIndicator size="large" color="#d4af37" style={{ marginTop: 16 }} />
         <Text className="mt-4 text-center text-sm text-gray-500 dark:text-gray-400">Connecting to {API_URL}...</Text>
       </View>
     )
