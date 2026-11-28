@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { AskTreasury } from "@/components/ask-treasury";
 import { AddrLink, HashChip, StatusChip, TxLink } from "@/components/bits";
+import { ClosedPeriods } from "@/components/closed-periods";
 import { CostPerAttendee, ProvenanceBadge } from "@/components/extras";
 import { SponsorsSection, useSponsorView } from "@/components/sponsors";
 import { Badge, Button, Card, CardBody, CardHeader, EmptyState, Notice, Skeleton, Stat } from "@/components/ui";
@@ -155,6 +156,8 @@ export function ProofView({ clubId, initialSponsors }: { clubId: string; initial
       </div>
 
       <SponsorsSection view={sponsors.view} />
+
+      <ClosedPeriods clubId={club.id} rpcUrl={cfg?.rpcUrl ?? "http://127.0.0.1:8899"} refreshKey={`${totals.paidMinor}:${claims.length}`} />
 
       <div className="grid gap-6 lg:grid-cols-[1fr_20rem]">
         <section className="space-y-3">
