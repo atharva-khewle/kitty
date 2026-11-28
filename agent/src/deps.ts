@@ -15,6 +15,7 @@ import { Firecrawl } from 'firecrawl';
 import { AlexandriaFx, AlexandriaSanctions, type AlexandriaClient } from './alexandria';
 import { ClaudeExtractor, DEFAULT_EXTRACT_MODEL, type Effort } from './extract/claude';
 import { FirecrawlExtractor, type FirecrawlLike } from './extract/firecrawl';
+import { DEFAULT_GEMINI_MODEL, GeminiExtractor } from './extract/gemini';
 import { RoutingExtractor } from './extract/router';
 import { FallbackFxProvider, FixedFxProvider } from './fx';
 import { MockExtractor } from './mocks';
@@ -31,8 +32,9 @@ function nonEmpty(v: string | undefined): string | undefined {
 export function createDeps(env: Record<string, string | undefined>, store: DuplicateStore): PipelineDeps {
   const anthropicKey = nonEmpty(env['ANTHROPIC_API_KEY']);
   const firecrawlKey = nonEmpty(env['FIRECRAWL_API_KEY']);
+  const geminiKey = nonEmpty(env['GEMINI_API_KEY']);
   const warnings: string[] = [];
-  const anyReal = !!(anthropicKey || firecrawlKey);
+  const anyReal = !!(anthropicKey || firecrawlKey || geminiKey);
 
   let fingerprintKey = nonEmpty(env['FINGERPRINT_KEY']);
   if (!fingerprintKey) {
@@ -58,7 +60,12 @@ export function createDeps(env: Record<string, string | undefined>, store: Dupli
     extractorInfo = 'mock (no ANTHROPIC_API_KEY / FIRECRAWL_API_KEY: receipt reading is SIMULATED)';
     warnings.push('MOCK MODE: no API keys found. Extraction returns canned fixture data and says so in every verdict.');
   } else {
-    const claude = anthropicKey ? new ClaudeExtractor({ apiKey: anthropicKey, model, effort }) : undefined;
+    // Claude is preferred for vision when both keys are set; Gemini covers photos/PDFs when only GEMINI_API_KEY is.
+    const claude = anthropicKey
+      ? new ClaudeExtractor({ apiKey: anthropicKey, model, effort })
+      : geminiKey
+        ? new GeminiExtractor({ apiKey: geminiKey, model: nonEmpty(env['GEMINI_MODEL']) ?? DEFAULT_GEMINI_MODEL })
+        : undefined;
     const fc = firecrawl
       ? new FirecrawlExtractor({
           client: firecrawl as unknown as FirecrawlLike,
@@ -66,10 +73,10 @@ export function createDeps(env: Record<string, string | undefined>, store: Dupli
         })
       : undefined;
     const claudeFirst = nonEmpty(env['KITTY_PDF_EXTRACTOR']) === 'claude';
-    const pdf = (claudeFirst ? [claude, fc] : [fc, claude]).filter((e): e is ClaudeExtractor | FirecrawlExtractor => !!e);
+    const pdf = (claudeFirst ? [claude, fc] : [fc, claude]).filter((e): e is ClaudeExtractor | GeminiExtractor | FirecrawlExtractor => !!e);
     extractor = new RoutingExtractor({ ...(claude ? { photo: claude } : {}), pdf, ...(fc ? { url: fc } : {}) });
     extractorInfo = extractor.name;
-    if (!claude) warnings.push('ANTHROPIC_API_KEY not set: photo receipts are unsupported (Firecrawl documents no image OCR).');
+    if (!claude) warnings.push('ANTHROPIC_API_KEY / GEMINI_API_KEY not set: photo receipts are unsupported (Firecrawl documents no image OCR).');
     if (!fc) warnings.push('FIRECRAWL_API_KEY not set: URL receipts are unsupported; FX uses the static fallback table; no sanctions screening.');
   }
 

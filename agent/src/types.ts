@@ -115,7 +115,7 @@ export type LineItem = z.infer<typeof LineItemSchema>;
 /* Extractors                                                          */
 /* ------------------------------------------------------------------ */
 
-export const EXTRACTOR_KINDS = ['claude-vision', 'claude-pdf', 'firecrawl-scrape', 'firecrawl-parse', 'mock'] as const;
+export const EXTRACTOR_KINDS = ['claude-vision', 'claude-pdf', 'gemini-vision', 'gemini-pdf', 'firecrawl-scrape', 'firecrawl-parse', 'mock'] as const;
 export const ExtractorKindSchema = z.enum(EXTRACTOR_KINDS);
 export type ExtractorKind = z.infer<typeof ExtractorKindSchema>;
 

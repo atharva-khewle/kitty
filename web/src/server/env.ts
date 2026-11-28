@@ -25,6 +25,8 @@ export function agentEnv(): Record<string, string | undefined> {
   return {
     ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
     FIRECRAWL_API_KEY: process.env.FIRECRAWL_API_KEY,
+    GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+    GEMINI_MODEL: process.env.GEMINI_MODEL,
     FINGERPRINT_KEY: process.env.FINGERPRINT_KEY,
     NODE_ENV: process.env.NODE_ENV,
   };

@@ -127,9 +127,11 @@ function errMessage(e: unknown): string {
 
 function guessExtractorKind(source: SourceInput, deps: PipelineDeps): ExtractorKind {
   if (deps.info?.mode === 'mock' || deps.extractor.name === 'mock') return 'mock';
-  if (source.kind === 'photo') return 'claude-vision';
+  const gemini = deps.extractor.name.includes('gemini') && !deps.extractor.name.includes('claude');
+  if (source.kind === 'photo') return gemini ? 'gemini-vision' : 'claude-vision';
   if (source.kind === 'url') return 'firecrawl-scrape';
-  return deps.extractor.name.startsWith('claude') ? 'claude-pdf' : 'firecrawl-parse';
+  if (deps.extractor.name.startsWith('claude')) return 'claude-pdf';
+  return deps.extractor.name.startsWith('gemini') ? 'gemini-pdf' : 'firecrawl-parse';
 }
 
 export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Promise<PipelineResult> {

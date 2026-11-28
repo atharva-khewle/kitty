@@ -32,7 +32,7 @@ export class RoutingExtractor implements Extractor {
   }
 
   async extract(source: SourceInput, ctx: ExtractContext): Promise<ExtractionResult> {
-    if (source.kind === 'photo') return this.single(this.routes.photo, 'photo receipts need ANTHROPIC_API_KEY (Claude vision)', source, ctx);
+    if (source.kind === 'photo') return this.single(this.routes.photo, 'photo receipts need ANTHROPIC_API_KEY (Claude vision) or GEMINI_API_KEY (Gemini vision)', source, ctx);
     if (source.kind === 'url') return this.single(this.routes.url, 'URL receipts need FIRECRAWL_API_KEY', source, ctx);
 
     const chain = this.routes.pdf ?? [];
