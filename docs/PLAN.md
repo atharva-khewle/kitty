@@ -25,11 +25,34 @@ In flight: APK (Windows MAX_PATH workarounds), emulator MWA test next.
 Gaps vs judging: (1) not deployed — devnet program + live link are track requirements → needs founder go-ahead; (2) real Claude/Firecrawl/Pollar runs need keys; (3) mobile UI never rendered on a device.
 Leaps considered: Solana Actions/blinks approvals (needs public URL → parked), direct vendor pay via Solana Pay (breaks invariant 1 without approvals → roadmap), sponsor-earmarked deposits (small, maybe polish).
 
+## Checkpoint 2 — 28 Nov 2026 (IST morning)
+Everything below is local. Nothing is deployed, by the founder's instruction.
+
+Done since checkpoint 1:
+- **Mobile polish.** The claim flow is phone-ready: photos upload through the API (the phone cannot reach Supabase's own signed upload URL), a failed submit shows a retry card and keeps the form, wallet errors show inline with Try again, the session persists across restarts (`expo-secure-store`), layout checked at 1080x2400 and 720x1600. `scripts/phone-setup.sh` sets `adb reverse`.
+- **Device verification.** Two APKs built locally (arm64-v8a and x86_64, no cloud). The x86_64 APK ran on an Android 15 emulator with the Solana Mobile fake wallet: MWA authorize, sign-in, join by invite code, a 6.80 USDC claim auto-paid, and a phone-signed approval that completed a 2-of-2 and released a 120 USDC payout. The approve button is disabled on the member's own claim. Nine real screenshots are in `docs/screenshots/`.
+- **Demo tooling.** `npm run demo:reset` (curated demo club), `npm run demo:phone` (phone wallet as approver and member), `npm run demo:approve` (laptop half of a 2-of-2).
+- **End to end: 17 of 17** on the real local validator and local Supabase, through the real app API (was 15 of 15 at checkpoint 1). It now includes the on-chain failure state and the phone upload path.
+- **Program tests re-run: 38 of 38 pass** (5 unit, 19 invariant, 14 lifecycle). `docker/run.sh` now accepts `KITTY_DOCKER_CPUS` and `KITTY_DOCKER_MEM`.
+- **Upload security fix.** Signed receipt links worked for both read and write. They are now bound to one purpose, and API uploads are write-once (403 for the wrong purpose, 409 for different bytes, both in the end-to-end run).
+- **Other results.** Agent package 318 tests pass. Mobile `tsc` clean, 19 tests pass. Web `tsc`, lint and build pass.
+- **Docs.** README, SUBMISSION, DEMO_SCRIPT (a 2:00 local script), GUIDE status, PLAN, OBSTACLES and LEARNINGS brought up to date.
+
+What remains:
+- **Founder decisions:** deploy or stay local (devnet program ID, hosted web app and Supabase, public APK link); hub name; team; GitHub repo and visibility; confirmation of originality and the AI-assistance wording; Pollar (integrate or drop the track).
+- **Keys and the live AI run:** add `ANTHROPIC_API_KEY` and `FIRECRAWL_API_KEY`, then run `cd agent && npm run smoke` on the fixtures and file a few claims through the app. Until then receipt reading is a labelled mock and Firecrawl is mock (FX uses a fixed fallback rate).
+- **Web screenshots** (landing, dashboard, proof page). Headless Edge was blocked on this PC and the emulator's Chrome needs its terms accepted, so none were captured automatically.
+- **Demo video and GIF.** The 2:00 local script is ready. Not recorded.
+- **Hardware checks:** a physical phone, the arm64 APK on real hardware, a real wallet app, and the Seeker badge on a Seeker wallet.
+- **Real users:** treasurer interview evidence and any real-user run.
+
+Gaps vs judging, updated: (1) not deployed, so the devnet program ID and live link are missing and need the founder's go-ahead; (2) the AI paths have only run in mock mode; (3) mobile is verified on an emulator, not on a phone.
+
 ## Now
-- 28 Nov 02:20 — user-approved extras (CONTRACT §7): AI-forged receipt shield (C2PA+EXIF), Ask-the-Treasury agent, cost per attendee (Firecrawl event page), agent trust score + burn-down. Agent-package parts → A2 now; web UI parts → A3 after its core pages pass `npm run build`.
-- 28 Nov 01:55 — user directive: local only, no deployment (see DECISIONS).
-- A1 program, A2 agent pipeline, A3 web, A4 mobile scaffold run in parallel (separate dirs, no commits by builders; orchestrator commits).
-- Waiting on user: keys, hub, cutoff, GitHub, real-user contact.
+- 28 Nov 02:20 — user-approved extras (CONTRACT §7): AI-forged receipt shield (C2PA+EXIF), Ask-the-Treasury agent, cost per attendee (Firecrawl event page), agent trust score + burn-down. All four are built and shown in the web app.
+- 28 Nov 01:55 — user directive: local only, no deployment (see DECISIONS). Still in force.
+- Program, agent pipeline, web app and mobile app are built and run together locally. Builders ran in parallel in separate dirs with no commits; the orchestrator commits.
+- Waiting on user: keys, hub, team, GitHub, deploy go-ahead, real-user contact.
 
 ## Load discipline (user asked)
 Docker builds capped at `--cpus=10 --memory=12g`. At most one Rust build and two `npm install`s at a time. Check RAM/CPU at each checkpoint.

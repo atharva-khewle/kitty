@@ -2,7 +2,7 @@
 
 **AI-checked treasury and reimbursements for student clubs.** Members file receipts, an AI agent checks them, and a Solana program enforces the limits and pays out in USDC.
 
-> **Draft status (28 Nov 2026).** The stack is built to run locally: a Docker validator, the Next.js web app and an Android dev build. The end-to-end local run is not yet recorded `[TBD]`. Nothing is deployed to devnet or hosted yet. Unfinished items are marked `[TBD: ...]`. Simulated parts are labelled in the UI and in this README.
+> **Status (28 Nov 2026).** The whole stack runs end to end on one PC: a local Solana validator with the real program, a local Supabase, the Next.js web app, and the Android app on an emulator. The end-to-end test passes 17 of 17 checks. **Nothing is deployed, by the founder's choice:** no devnet program, no hosted web app, no public APK link. Those items are marked `[TBD: pending founder go-ahead]`. The demo video is not recorded yet. Everything else not done is marked `[TBD: ...]`. Receipt reading is in **mock mode** until an `ANTHROPIC_API_KEY` is set, and this is labelled in the UI. See [Live vs simulated](#live-vs-simulated).
 
 ---
 
@@ -28,24 +28,97 @@ The closest product we found is Open Collective, which publishes expense receipt
 
 `[TBD: demo GIF, e.g. docs/media/demo.gif. Not recorded yet.]`
 
+The local demo script (2:00) is in [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md). Real screenshots from the Android emulator are in [Phone (Solana Mobile)](#phone-solana-mobile). `[TBD: web screenshots — landing, dashboard, proof page]`
+
 ## Links
 
 | Item | Link |
 |---|---|
 | Live web app | `[TBD: live link, pending founder go-ahead]` |
-| Android APK | `[TBD: APK link]` |
+| Android APK | `[TBD: APK link, pending founder go-ahead]`. Two APKs were built locally into `dist/` (git-ignored), so there is no download link yet. |
 | Demo video (2:00 max) | `[TBD: video link]` |
 | Program ID, devnet | `[TBD: devnet program ID, pending founder go-ahead]` |
 | Program ID, as declared in code | `3dCDekcf5PcjAxavNETX956yVPNL6RK5PRwyFEGEDxXt` (local only, not deployed) |
 | Design record | [docs/CONTRACT.md](docs/CONTRACT.md), [docs/DECISIONS.md](docs/DECISIONS.md) |
 | Agent package | [agent/README.md](agent/README.md) |
+| Web app and local run | [web/README.md](web/README.md#run-it-locally) |
 | Mobile app | [mobile/README.md](mobile/README.md) |
+
+## Status and test results
+
+Run on one Windows PC on 28 Nov 2026. Nothing here ran on devnet or mainnet.
+
+| Part | Result | How to re-run |
+|---|---|---|
+| Program (Anchor 1.2.2, LiteSVM) | **38 of 38 pass**: 5 unit tests (`state.rs`), 19 invariant tests (`tests/invariants.rs`), 14 lifecycle tests (`tests/lifecycle.rs`, including `token_2022_end_to_end`) | `KITTY_DOCKER_CPUS=4 KITTY_DOCKER_MEM=6g bash docker/run.sh "cargo test -p kitty -- --test-threads=4"` |
+| Agent package (`agent/`) | **318 tests pass** | `cd agent && npm test` |
+| Mobile (`mobile/`) | `tsc` clean, **19 tests pass** | `cd mobile && npm test` |
+| Web (`web/`) | `tsc`, lint and `npm run build` pass | `cd web && npm run typecheck && npm run lint && npm run build` |
+| End to end on the real local validator and local Supabase, through the real app API | **17 of 17 pass** | `cd web && npm run e2e:local` (validator, Supabase and the app must be running) |
+
+The end-to-end run uses the mock receipt reader, so the receipt fields come from the file name, not from the image. See [Live vs simulated](#live-vs-simulated).
+
+**What the 17 end-to-end checks cover**
+
+| Check | What it proves |
+|---|---|
+| 0 | App is live: chain is live, store is Supabase, agent key is seeded |
+| 1 | Setup: `init_club`, 4 budgets, 2 members, 400 USDC deposit |
+| a | A small valid receipt (4.00 USDC) goes through ONE transaction, `submit_claim` plus `agent_attest`, and is **Paid** |
+| b | A 120 USDC claim waits. Approver 1, then approver 2, sign `approve_claim`. It is **Paid** on the second |
+| c | An approver approving their own claim fails with `SelfApproval` (6016). The API also refuses |
+| d | The same receipt again is rejected, off-chain (duplicate) and on-chain (`ReceiptSeen`) |
+| e1 | An AI-forged receipt with an unsigned C2PA-like AI marker is flagged `AI_GENERATED_IMAGE` |
+| e2 | An AI-forged receipt with a validly signed C2PA "AI generated" manifest is flagged |
+| f1 | A paused club: the app refuses new claims (409) |
+| f2 | Pause between submit and attest: no auto-pay, the second approval is blocked, it pays after unpause |
+| h | An approver rejects a flagged claim: **Rejected**, and the receipt stays burned |
+| k | If the on-chain step fails, the claim shows `failed` with `stage=chain`. It is not shown as simulated |
+| j | The `set_member_active` and `set_policy` instruction builders encode correctly |
+| i | The member's `/api/me` view shows on-chain payouts with transaction links |
+| m | Phone upload path (`via=api`): bytes go phone, API, private bucket. Read links and upload links are not interchangeable (403). Uploads are write-once (409 on different bytes) |
+| g | The `verdict_hash` on chain equals `sha256(canonicalJson(stored verdict))` for 6 claims |
+| x | The seeded demo club is consistent and featured |
+
+## Run it locally
+
+Quick path. Everything stays on this machine. Needs Docker Desktop, Git Bash and Node. Step by step, with what each command does: [web/README.md](web/README.md#run-it-locally) and [mobile/README.md](mobile/README.md).
+
+```bash
+# Chain: Agave test validator in Docker with the program preloaded. Fresh ledger each time.
+# Needs target/deploy/kitty.so. If it is missing, build it first: bash docker/run.sh "anchor build"
+bash scripts/localnet.sh up
+
+# Database: local Supabase (Postgres, Auth, Storage, Realtime).
+npx supabase start
+
+# Web app (first time: npm install, cp -n .env.example .env.local, fill the Supabase keys and FINGERPRINT_KEY)
+cd web
+npm run seed:local        # test USDC mint, agent key, dev wallets, demo club
+npm run dev               # http://localhost:3000
+
+# In a second terminal, from web/: the curated demo club
+npm run demo:reset
+```
+
+For the phone or emulator:
+
+```bash
+bash scripts/build-apk.sh                      # dist/kitty-arm64-v8a.apk. ABIS=x86_64 for the emulator.
+bash scripts/phone-setup.sh                    # adb reverse 3000 (API), 8899 and 8900 (RPC)
+cd web && npm run demo:phone -- <PHONE_WALLET_PUBKEY>   # phone wallet becomes an approver and a member
+cd web && npm run demo:approve -- <claimId> [approver1|approver2] [--reject]   # laptop half of a 2-of-2 approval
+```
+
+- `demo:reset` restarts the validator, resets the local database, runs the seed and then builds the demo club (about 2 minutes, it wipes local chain and database state). The demo club is **Dev3pack Build Station — Demo**: 1,500 USDC (test mint) deposited, three INR/GST receipts auto-paid (cafe 4.90, printing 10.50, cab 15.00 USDC), a 120 USDC venue claim waiting for 2-of-2 approvals, a bar bill flagged `BLOCKED_KEYWORD` (beer), an AI-forged dinner receipt flagged `AI_GENERATED_IMAGE` (risk 92), a duplicate of the cafe receipt rejected, and an event page with mock numbers (42 attendees) for cost per attendee. The invite code and ids change on every reset.
+- `scripts/phone-setup.sh --supabase` also reverses 54321 for live Activity updates. This is optional: Activity polls every 5 seconds without it.
+- No AI API keys are needed (the local Supabase keys come from `npx supabase status`). Without `ANTHROPIC_API_KEY` the receipt reader is a labelled mock. Add `ANTHROPIC_API_KEY` and `FIRECRAWL_API_KEY` to `web/.env.local` for live reading `[TBD: live run once the key is added]`.
 
 ## How it works
 
 1. **Club setup.** The admin writes the club's rules in plain English. `POST /api/policy/compile` turns them into limits: an auto-pay limit, category caps, a date window and blocked keywords. The admin sees the compiled explanation before the club is created. The club, its budgets and its USDC vault are then created on-chain (`init_club`, `set_budget`), and funds are added with `deposit`.
 2. **Members join.** An invite code leads to a join request. The admin activates the member and registers their payout address on-chain (`add_member`).
-3. **A claim is filed.** The receipt is uploaded to a private Supabase Storage bucket through a signed upload URL. The claim row is written, and the feed updates live.
+3. **A claim is filed.** The receipt goes into a private Supabase Storage bucket. The browser can use a signed upload link. The phone sends the file to the API, which writes it (the phone cannot reach Supabase's own upload URL). Each signed link works for one purpose only, read or write, and API uploads are write-once, so evidence behind an on-chain receipt hash cannot be swapped through the app. The claim row is written, and the feed updates live.
 4. **The agent checks it.** The pipeline runs ingest, extract, validate, FX, checks, decide and hash. The decision comes from deterministic code. The LLM only extracts fields.
 5. **The relayer attests on-chain.** In live mode, the server signs one transaction with the agent key: `submit_claim` (the agent is the submitter, so the member needs no SOL) and `agent_attest` (the verdict hash and risk score).
 6. **The program pays or waits.** `agent_attest` pays automatically only if the decision is approve, the amount is within the auto-pay limit, the budget has room, the club is not paused and the vault holds the funds. Otherwise the claim waits.
@@ -150,7 +223,7 @@ Events are emitted for each step. Each carries the club and a timestamp. Errors 
 | 8 | Non-members, inactive members and wrong submitters cannot file a claim. | `submit_claim.rs` | `inv8_only_active_members_can_submit_via_themselves_or_the_agent` |
 | 9 | Nobody can approve their own claim (`SelfApproval`). Added during the build, see [docs/DECISIONS.md](docs/DECISIONS.md). | `approve_claim.rs` | `inv9_an_approver_cannot_approve_their_own_claim` |
 
-The suite is LiteSVM. `programs/kitty/tests/invariants.rs` holds 19 tests, and `programs/kitty/tests/lifecycle.rs` holds 14 more covering the instruction flow. `lifecycle.rs` includes a test named `token_2022_end_to_end`. `[TBD: cargo test result at freeze. The suite has not been run in this draft.]`
+The suite is LiteSVM. `programs/kitty/tests/invariants.rs` holds 19 tests, and `programs/kitty/tests/lifecycle.rs` holds 14 more covering the instruction flow. `lifecycle.rs` includes a test named `token_2022_end_to_end`. Five unit tests in `state.rs` bring the total to 38. **Result on 28 Nov 2026: 38 of 38 pass** (command in [Status and test results](#status-and-test-results)). Some of these rules were also exercised on a real local validator by the end-to-end run: self-approval (`SelfApproval`, error 6016), a duplicate receipt (`ReceiptSeen`) and a paused club.
 
 ## AI agent (`agent/`)
 
@@ -184,17 +257,60 @@ The suite is LiteSVM. `programs/kitty/tests/invariants.rs` holds 19 tests, and `
 
 **Security notes.** Extraction cannot call tools, and its output is re-validated and length-capped. Control and bidi characters are stripped from receipt text. The URL guard resolves DNS and rejects private, loopback and metadata addresses. An injection test shows that an injection signal turns into a flag and can never approve a claim (`agent/test/pipeline.test.ts`).
 
+**Known trade-offs**
+
+- **Prompt injection.** The model only extracts fields. A deterministic policy engine decides. The injection test above runs in the 318-test agent suite.
+- **Receipt files.** The bucket is private. Signed links are bound to one purpose (read or write), and API uploads are write-once.
+- **Self-approval.** It is blocked on chain (`SelfApproval`, 6016) and in the API. Both were checked in the end-to-end run (check c).
+- **Rent paid by the agent.** The first time a payee is paid, the agent wallet pays the rent for that payee's USDC token account. This is a small SOL cost on the agent, and a known trade-off.
+- **Mock reader.** Until an Anthropic key is set, the receipt reader is a mock. Its output is labelled, and the policy engine still runs on it.
+
 ## Extras
 
 | Extra | What it does | Where | Status |
 |---|---|---|---|
 | Plain-English policy compiler | Claude proposes the rules. Code validates and clamps them. The explanation is rendered from the validated rules. | `agent/src/compilePolicy.ts`, `web/src/app/api/policy/compile/route.ts`, `web/src/app/clubs/new/page.tsx` | In the UI. Without `ANTHROPIC_API_KEY` it runs a labelled regex heuristic (`mock-heuristic`). Live Claude path `[TBD: live run]`. |
 | Ask the Treasury | Read-only Q and A over the public data of a club, the same fields the proof page shows. Answers cite claim IDs. Rate limited per client. Data is treated as untrusted. | `agent/src/treasury.ts`, `web/src/server/ask.ts`, `web/src/app/api/clubs/[id]/ask/route.ts`, `web/src/components/ask-treasury.tsx` (on the dashboard and the proof page) | Built. Without `ANTHROPIC_API_KEY` answers come from a mock that labels itself MOCK. Live Claude answer `[TBD: live run]`. |
-| Cost per attendee | The admin links an event page. The agent scrapes the headline numbers through Firecrawl, with an SSRF guard. The dashboard and proof page show cost per attendee. | `agent/src/events.ts`, `web/src/app/api/clubs/[id]/event/route.ts`, `web/src/components/extras.tsx` (`CostPerAttendee`, `EventLinkForm`), `supabase/migrations/0002_extras.sql` | Built. Without a Firecrawl key the numbers are labelled `mock`. Live scrape `[TBD]`. |
+| Cost per attendee | The admin links an event page. The agent scrapes the headline numbers through Firecrawl, with an SSRF guard. The dashboard and proof page show cost per attendee. | `agent/src/events.ts`, `web/src/app/api/clubs/[id]/event/route.ts`, `web/src/components/extras.tsx` (`CostPerAttendee`, `EventLinkForm`), `supabase/migrations/0002_extras.sql` | Built. Without a Firecrawl key the numbers are labelled `mock`. The demo club's 42 attendees are mock numbers. Live scrape `[TBD]`. |
 | Agent trust score and burn-down | Agreement between the agent and human decisions, overrides, spend per day and projected budget exhaustion. Derived from claims and events, with no extra table. | `trustSummary` and `burnDown` in `web/src/server/club-view.ts`, `TrustCard` and `BurnDown` in `web/src/components/extras.tsx`, `web/src/app/c/[clubId]/page.tsx` | Built and shown on the dashboard. Trust counts only claims a person decided, so it is empty until people decide claims. |
-| AI-forged receipt shield | C2PA content credentials and camera EXIF raise the `AI_GENERATED_IMAGE`, `EDITING_SOFTWARE` and `NO_CAMERA_EXIF` reasons. A provenance badge shows on the claim and proof pages. | `agent/src/provenance.ts`, `ProvenanceBadge` in `web/src/components/extras.tsx` | Built. C2PA verified on a synthetic signed fixture. Not tested on real AI-generated images. |
-| Proof-of-spend page | Public page per club. Recomputes each verdict hash in the browser and compares it with the chain. Simulated rows are labelled. | `web/src/app/c/[clubId]/proof/page.tsx`, `web/src/lib/canonical.ts` | Built. Verify depends on the RPC being reachable. |
+| AI-forged receipt shield | C2PA content credentials and camera EXIF raise the `AI_GENERATED_IMAGE`, `EDITING_SOFTWARE` and `NO_CAMERA_EXIF` reasons. A provenance badge shows on the claim and proof pages. | `agent/src/provenance.ts`, `ProvenanceBadge` in `web/src/components/extras.tsx` | Built. C2PA verified on a synthetic signed fixture. Flagged and not auto-paid in the end-to-end run, for both an unsigned marker and a validly signed manifest (checks e1, e2). Not tested on real AI-generated images. |
+| Proof-of-spend page | Public page per club. Recomputes each verdict hash in the browser and compares it with the chain. Simulated rows are labelled. | `web/src/app/c/[clubId]/proof/page.tsx`, `web/src/lib/canonical.ts` | Built. The end-to-end run checks that the on-chain `verdict_hash` equals the hash of the stored verdict for 6 claims (check g), which is what Verify computes. Verify needs the RPC to be reachable. `[TBD: web screenshots — landing, dashboard, proof page]` |
 | Grant CSV | Downloadable sponsor report for a club. | `web/src/app/api/clubs/[id]/report/route.ts` | Built. |
+
+## Phone (Solana Mobile)
+
+An Expo app from the Solana Mobile `expo-kit-anchor` template. Members file claims. Approvers review the AI check and sign `approve_claim` with Mobile Wallet Adapter (MWA). Detail: [mobile/README.md](mobile/README.md).
+
+These are real screenshots from the Android 15 emulator (x86_64) with the official Solana Mobile fake wallet, against the local validator and the local web app. The receipt reader was in mock mode, and the screens say so. The receipts are synthetic test receipts (the fixtures say "SYNTHETIC TEST RECEIPT" on the page).
+
+<table>
+<tr>
+<td align="center"><img src="docs/screenshots/phone-authorize.png" width="240" alt="MWA authorize screen showing Kitty"><br>MWA authorize. The wallet shows the name Kitty, the URI http://localhost:3000 and the cluster solana:localnet. The icon is the Kitty app icon, served by the web app. The fake wallet's status line reads "Verification failed": the wallet could not tie the app to its web address, which a plain http://localhost address cannot prove. Authorize still works.</td>
+<td align="center"><img src="docs/screenshots/phone-result-autopaid.png" width="240" alt="Claim result: 6.80 USDC paid automatically"><br>6.80 USDC auto-paid, risk 7/100, with the payout transaction link. The MOCK MODE labels are visible.</td>
+<td align="center"><img src="docs/screenshots/phone-wallet-sign-tx.png" width="240" alt="Fake wallet sign transaction screen"><br>The fake wallet's sign-transaction screen. An approval is signed here.</td>
+<td align="center"><img src="docs/screenshots/phone-approved-paid.png" width="240" alt="Approvals list with Paid claims and payout links"><br>Approvals list after 2-of-2 approvals: the 120.00 and 18.00 USDC claims show Paid with payout links.</td>
+</tr>
+</table>
+
+More screenshots in [docs/screenshots/](docs/screenshots/): the claim form (`phone-form.png`), the retry card after a failed submit (`phone-submit-failed-retry.png`), the approvals tab with AI reasons and a disabled approve button on the member's own claim (`phone-final-approvals.png`), the receipt photo in approvals (`phone-receipt-photo.png`) and the activity feed (`phone-activity.png`).
+
+**Verified on the emulator**
+
+- MWA authorize shows Kitty with its name, URI and icon. The Android launcher shows the Kitty icon too. Sign-in with the wallet works. Joining a club with the invite code works.
+- Filing a claim from the phone: the photo goes phone to API to the private Supabase bucket (the phone needs only the API host and the RPC). The AI result shows, and a 6.80 USDC claim was auto-paid with a "Submit + attest + payout tx" link.
+- The Approvals tab shows the AI reasons, the risk score and the receipt photo. "Approve and sign" sends `approve_claim` through MWA. With approver 1 signing from the laptop (`demo:approve`), the phone's signature released a 120 USDC payout, and the card changed to Paid with a payout link. An 18.00 USDC claim was paid the same way.
+- On the member's own claim, the approve button is disabled ("This is your own claim: another approver has to decide").
+- A failed submit shows a retry card (Try again, Dismiss) and keeps the form. A wallet error shows inline with Try again. The session persists across app restarts (`expo-secure-store`).
+- Layout was checked at 1080x2400 and 720x1600.
+
+**Not verified**
+
+- A physical phone. `dist/kitty-arm64-v8a.apk` (49,545,471 bytes) was built but never run on real hardware. `dist/kitty-x86_64.apk` (52,153,213 bytes) is the one that ran on the emulator. `dist/` is git-ignored, so there is no download link yet `[TBD: APK link, pending founder go-ahead]`.
+- A real wallet app (Seed Vault, Phantom, Solflare). Only the fake wallet was used.
+- The Seeker Genesis Token badge. The code does a read-only mainnet check. It needs a real Seeker wallet and has not been verified.
+- Push notifications. FCM is not implemented. Alerts are local notifications.
+
+**Mock-mode caveat.** The mock reader picks a canned receipt from the file name. Android's Gallery picker hides file names, so every Gallery photo reads as the same demo bill, and later ones are flagged as duplicates. The "Browse files instead" button keeps real names. With a real `ANTHROPIC_API_KEY`, the file content is read instead.
 
 ## Tracks
 
@@ -205,87 +321,91 @@ Each track lists the product idea, the user flow and where to look in the code. 
 - **Product.** A club treasury on Solana. Members file receipts, an AI agent checks them, and the program enforces the limits and pays USDC.
 - **Flow.** Set up the club, file a claim, agent verdict and attestation, auto-pay or approval, public proof.
 - **Where.** `programs/kitty/src/lib.rs`, `web/src/server/claim-flow.ts`, `web/src/server/solana.ts` (`relayClaim`), `mobile/src/app/(tabs)/approvals.tsx`, `web/src/app/c/[clubId]/proof/page.tsx`.
-- **Status.** The core flow is implemented in code. `[TBD: end-to-end run record on the local validator]`. Devnet and live link are pending.
+- **Status.** The core flow runs end to end on the local validator: 17 of 17 checks pass (see [Status and test results](#status-and-test-results)). It covers auto-pay in one transaction, a 2-of-2 approval payout, a blocked self-approval, a rejected duplicate, flagged AI-forged receipts and a paused club. Devnet program ID and live link: `[TBD: pending founder go-ahead]`.
 
 ### DeFi
 
 - **Product.** A USDC vault per club, with per-category budgets (cap and optional period), an auto-pay limit and M-of-N approvals. Payouts are PDA-signed transfers to fixed addresses.
 - **Flow.** The sponsor deposits. The agent auto-pays within the limit. Larger claims need M approvals. The payout goes to the member's fixed payout address.
 - **Where.** `programs/kitty/src/state.rs` (`Budget::roll`, `Budget::has_room`), `instructions/deposit.rs`, `instructions/set_budget.rs`, `instructions/agent_attest.rs` (auto-pay), `instructions/approve_claim.rs` (bitmap, epoch, threshold), `instructions/payout.rs` (`transfer_checked` signed by the Club PDA).
-- **Status.** Implemented. The 19 invariant tests and 14 lifecycle tests are written (names in the security table above). `[TBD: cargo test result at freeze]`. Devnet payout transaction `[TBD]`. The local mint is a test mint `[TBD: seed script, not yet in scripts/]`.
+- **Status.** Implemented and tested: 38 of 38 program tests pass (19 invariant, 14 lifecycle, 5 unit). On the local validator, a 2-of-2 approval released a 120 USDC payout and a small claim auto-paid. The USDC is a local **test mint** created by `cd web && npm run seed:local` (`web/scripts/seed-localnet.ts`). It is not real USDC. Devnet payout transaction `[TBD: pending founder go-ahead]`.
 
 ### Agentic
 
 - **Product.** An AI agent with bounded authority. It reads receipts and attests verdicts. It cannot move funds to anyone the admin did not fix, cannot exceed limits and cannot change policy.
 - **Flow.** Agent reads, code decides, verdict hash goes on-chain, approvers see the same verdict.
 - **Where.** `agent/src/pipeline.ts`, `agent/src/policy.ts` (`decide`), `agent/src/extract/claude.ts`, `agent/src/hashing.ts`, `programs/kitty/src/instructions/agent_attest.rs`, `web/src/server/solana.ts` (one transaction per claim).
-- **Status.** The decision code and the injection test are in place. Claude extraction is implemented but has not run against a live key yet `[TBD: live extraction record]`.
+- **Status.** The decision code and the injection test are in place (318 agent tests pass). The agent's bounded authority is tested in the program (invariant 1), and the end-to-end run confirms the on-chain `verdict_hash` equals the hash of the stored verdict. Claude extraction is implemented but **mock until a key is added**: the demo runs on a labelled mock reader. `[TBD: live extraction record once ANTHROPIC_API_KEY is set]`.
 
 ### Firecrawl
 
 - **Product.** Firecrawl is the reader for URL receipts (scrape to JSON) and PDFs (parse). It also powers the Alexandria FX and sanctions checks that run on every claim when a Firecrawl key is set.
 - **Flow.** A member pastes a receipt URL. The SSRF guard runs, Firecrawl scrapes the page, the agent extracts and checks it. Every claim also gets an FX lookup for non-USD receipts and a vendor sanctions check.
 - **Where.** `agent/src/extract/firecrawl.ts`, `agent/src/extract/router.ts`, `agent/src/alexandria.ts`, `agent/src/deps.ts`, `agent/src/ssrf.ts`.
-- **Status.** Implemented and unit-tested with fakes. Not yet called against the live API `[TBD: live call log]`. Photos go to Claude, because Firecrawl does not document image OCR.
+- **Status.** Implemented and unit-tested with fakes. **Mock until `FIRECRAWL_API_KEY` is set**, and not called against the live API yet `[TBD: live call log]`. Without it, FX uses a labelled fixed fallback rate (INR to USD 0.0113, tolerance widened to 10%). Photos go to Claude, because Firecrawl does not document image OCR.
 
 ### Pollar
 
 - **Product.** Members who do not use crypto sign in with email or Google and get a managed Solana wallet. They can be reimbursed without knowing anything about wallets.
 - **Planned flow.** Member signs in with Pollar. The address becomes the wallet and payout address at join. The admin approves it. Claims pay to it. Balance is read through Pollar. Transaction history comes from our own events, because Pollar's history only lists transactions sent through Pollar.
 - **Where.** `web/src/lib/pollar.ts` (the seam), `web/src/app/join/[code]/page.tsx`. `@pollar/core` and `@pollar/react` are listed in `web/package.json`.
-- **Status: not integrated.** `POLLAR_AVAILABLE` is `false`, so the join page shows "coming in this build". `[TBD: integrate before freeze, or remove this track from the submission]`
+- **Status: not integrated.** `POLLAR_AVAILABLE` is `false`, so the join page shows "coming in this build". The track is dropped unless it is integrated. `[TBD: founder decision: integrate before freeze, or remove this track from the submission]`
 
 ### Solana Mobile (Seeker)
 
 - **Product.** An Android app. Members file claims with the camera. Approvers get an alert and approve with one wallet signature.
 - **Flow.** Connect with MWA. Sign in with one message. Snap a receipt and see the verdict card. Approver alert. Approve, and MWA signs `approve_claim`. The app then reports the signature to the API.
 - **Where.** `mobile/src/app/index.tsx` (connect), `mobile/src/app/(tabs)/claim.tsx` (`expo-camera`), `mobile/src/app/(tabs)/approvals.tsx`, `mobile/src/features/approvals/use-decision.ts`, `mobile/src/kitty/program.ts` (instruction builders), `mobile/src/features/session/session-provider.tsx` (`signMessages`), `mobile/src/features/notifications/notifications.ts`, `mobile/src/features/seeker/use-seeker.tsx` (Seeker Genesis Token check on mainnet).
-- **Status.** Unit tests, type check and bundle export pass, per [mobile/README.md](mobile/README.md). The APK, MWA on a real device and the camera flow are not verified yet `[TBD: device run and APK link]`. Alerts are local notifications only. Push (FCM) is not implemented.
+- **Status.** Emulator-verified, not device-verified. `tsc` is clean and 19 tests pass. Two release APKs were built locally. The x86_64 one ran on an Android 15 emulator with the official Solana Mobile fake wallet: connect, sign-in, join a club, file a claim, auto-pay, and an approval signed through MWA that released a 120 USDC payout. Details and screenshots: [Phone (Solana Mobile)](#phone-solana-mobile). Not verified: a physical phone, the arm64 APK on real hardware, a real wallet app (Seed Vault, Phantom, Solflare), the camera on a real sensor, and the Seeker badge. APK download link `[TBD: pending founder go-ahead]`. Alerts are local notifications only. Push (FCM) is not implemented.
 
 ### Supabase
 
 - **Product.** The off-chain record: clubs, members, claims, events and profiles. Private receipt storage. A live feed on the web app and the phone.
 - **Flow.** Signed upload URL, then a private bucket. Claim row. Event rows. Realtime updates on the web and the phone.
 - **Where.** `supabase/migrations/0001_init.sql` (tables, RLS, `supabase_realtime` publication, `receipts` bucket), `web/src/server/store/supabase.ts` (service-role adapter, `createSignedUploadUrl`), `web/src/lib/api.ts` (`postgres_changes` on `events`), `web/src/lib/wallet/context.tsx` (`signInWithWeb3`), `mobile/src/features/activity/realtime.ts`.
-- **Status.** Schema, policies and adapter are in the repo. No hosted project is connected yet. Without Supabase env vars the app runs on an in-memory store and says so `[TBD: hosted project, migration run, RLS screenshot]`.
+- **Status.** The real **local** Supabase stack is verified by the end-to-end run: Auth (sign in with a Solana wallet), a private Storage bucket, Realtime, RLS and the `public_claims` view. No hosted project is connected. Without Supabase env vars the app runs on an in-memory store and says so. `[TBD: hosted project, RLS screenshot, pending founder go-ahead]`
 
 ### Local build station
 
 - **Product.** The whole stack runs on one machine. This is for hub demos without a public cluster.
-- **Where.** `docker/Dockerfile.anchor`, `docker/run.sh`, `scripts/anchor.sh`, `scripts/localnet.sh`, `web/.env.example` (localnet defaults), `web/src/server/dev-wallets.ts` (localnet-only dev wallets).
+- **Where.** `docker/Dockerfile.anchor`, `docker/run.sh`, `scripts/localnet.sh`, `scripts/build-apk.sh`, `scripts/phone-setup.sh`, `web/scripts/` (`seed-localnet.ts`, `demo-reset.ts`, `e2e-localnet.ts`), `web/.env.example` (localnet defaults), `web/src/server/dev-wallets.ts` (localnet-only dev wallets).
 - **Hub.** `[TBD: hub name, from the founder]`
-- **Status.** Scripts are in the repo. `[TBD: first full local run record]`
+- **Status.** The local run is done: validator, Supabase, web app, demo club and phone all run on one PC (see [Run it locally](#run-it-locally)). The end-to-end test passes 17 of 17. The hub name is still `[TBD]`.
 
 ## Live vs simulated
 
-| Part | Real today | Simulated, or not yet | How it is labelled |
-|---|---|---|---|
-| Program logic | Rust source; built to `target/deploy/kitty.so`. LiteSVM tests written (19 invariant and 14 lifecycle) | Not deployed to any cluster. Test run result `[TBD]` | Program ID is marked local |
-| Chain steps in the web app | `submit_claim` and `agent_attest` in one transaction, when `AGENT_SECRET_KEY`, the program ID and the USDC mint are set | Without those, every chain step, total and budget is applied off-chain | Tagged `simulated` on claims, events and totals |
-| Approvals | Approver's wallet signs `approve_claim` and `reject_claim` | Off-chain M-of-N when there is no live chain | Events tagged `simulated` |
-| Receipt reading (Claude) | Implemented | Without `ANTHROPIC_API_KEY`, a mock extractor returns canned fixture data | Verdict `extractor: mock`, `MOCK_EXTRACTOR` reason, "MOCK MODE" in the summary |
-| Firecrawl (URL, PDF) | Implemented, unit-tested with fakes | Not yet called live. Without the key, URL receipts are unsupported | Source kind rejected with a clear error |
-| Alexandria FX and sanctions | Implemented, unit-tested with fakes. Highest-risk integration | FX falls back to a static table. Sanctions are `skip` | `fx.source: fixed-fallback`, check `skip` |
-| C2PA provenance | Verified on a synthetic signed fixture (throwaway test CA) | Not tested on real AI-generated images | Fixtures carry a "SYNTHETIC TEST RECEIPT" footer |
-| Policy compiler | Claude path implemented | Regex heuristic without the key | `source: mock-heuristic` shown in the UI |
-| Database and realtime | Supabase schema, RLS and adapter | In-memory store with demo data when Supabase is not configured | "demo data (no backend configured)" badge |
-| Mobile wallet | MWA connect, sign-in and sign-and-send code | Needs an MWA wallet on a device. Not device-verified | `[TBD]` |
-| Mobile alerts | Local notifications while the app runs | No remote push (FCM) | Labelled "in-app alerts (local notifications)" |
-| Seeker badge | Mainnet read through `@solana-mobile/skr-genesis-token` | Fails soft to no badge | Shown only for approvers of the club |
-| Pollar | Not integrated | Everything | Join page says "coming in this build" |
-| Ask the Treasury | Route, server code, and the panel on the dashboard and proof page | Without `ANTHROPIC_API_KEY` the answers come from a mock | Mock answers say MOCK |
-| Cost per attendee | Admin link route, Firecrawl scrape code, and the cards on the dashboard and proof page | Without a Firecrawl key the numbers are a mock | Labelled `mock` in the stored source |
-| Trust score and burn-down | Computed on the server and shown on the dashboard | Agreement % is empty until a person decides a claim | Shown as derived, with no extra table |
-| Demo identities and dev wallets | Mock mode and localnet only | Never on a live chain | Labelled "Demo identities" and "Local dev wallet" |
+State on 28 Nov 2026. "Real" means the code ran for real on this PC. Nothing runs on devnet or mainnet, and no real money is involved anywhere.
 
-## Local setup
+| Part | Real today | Simulated, mock, or not run | How it is labelled |
+|---|---|---|---|
+| Solana program and chain | The real `kitty` program on a **local** validator (Agave test validator in Docker). Not devnet, not mainnet. Program ID declared in code: `3dCDekcf5PcjAxavNETX956yVPNL6RK5PRwyFEGEDxXt` (local only) | No devnet or mainnet deploy `[TBD: pending founder go-ahead]` | Program ID is marked local |
+| USDC | A local **test mint** ("Kitty test USDC (localnet)") created by `npm run seed:local`. 6 decimals | Not real USDC. No real money anywhere | The seed script names the mint as a test mint |
+| Chain steps in the web app | `submit_claim` and `agent_attest` in one transaction, `approve_claim`, `reject_claim`, payouts. Run on the local chain by the 17-check end-to-end test | Without `AGENT_SECRET_KEY`, the program ID and the mint, every chain step is applied off-chain | Tagged `simulated`. A failed on-chain step shows `failed` with `stage=chain`, never simulated |
+| Receipt reading (Claude) | Implemented and unit-tested | **MOCK unless `ANTHROPIC_API_KEY` is set.** The mock returns canned data keyed on the file name. Live Claude extraction has **not** been run `[TBD: live run once the key is added]` | Verdict `extractor: mock`, a `MOCK_EXTRACTOR` reason, "MOCK MODE" in the summary and on the phone |
+| Firecrawl (URL receipts, event pages, FX, sanctions) | Implemented, unit-tested with fakes | **Mock unless `FIRECRAWL_API_KEY` is set.** Not run live. With no keys at all the mock reader is used. With only a Claude key, URL receipts are rejected with a clear error (see `docs/DECISIONS.md`). Sanctions checks are `skip`, and FX uses a fixed fallback rate (`FX_FALLBACK_RATE`, INR to USD 0.0113, tolerance widened to 10%) | `fx.source: fixed-fallback`, check `skip`, "fx fallback rate" reason |
+| Deterministic checks | **Real code, run on every claim:** policy engine, duplicate hash and fingerprint, perceptual hash, C2PA provenance, EXIF, GSTIN checksum, split purchase, SSRF guard | C2PA was verified on synthetic signed fixtures, not on real AI-generated images | Reason codes on every verdict |
+| Supabase | The **local** Supabase stack: Auth (sign in with a Solana wallet), private Storage bucket, Realtime, RLS, `public_claims` view. Verified by the end-to-end run | No hosted project `[TBD: pending founder go-ahead]`. Without Supabase env vars the app uses an in-memory store | "demo data (no backend configured)" badge when in memory |
+| Receipt files | Private bucket. Signed links are bound to one purpose (read or write). API uploads are write-once | | Links return 403 if used for the wrong purpose, and 409 on a second upload with different bytes |
+| Approvals | Approver wallets sign `approve_claim` and `reject_claim` on the local chain, from the web and from the phone (MWA) | Off-chain M-of-N when there is no live chain | Events tagged `simulated` |
+| Mobile wallet (MWA) | Connect, sign-in and sign-and-send ran on an Android 15 emulator with the Solana Mobile **fake wallet** | Not run on a physical phone or with a real wallet app (Seed Vault, Phantom, Solflare) | Stated in this README and in `mobile/README.md` |
+| Seeker badge | Code does a read-only mainnet check (`@solana-mobile/skr-genesis-token`) | **Not verified.** Needs a real Seeker wallet. Fails soft to no badge | Shown only for approvers of the club |
+| Mobile alerts | Local notifications while the app runs | No remote push (FCM) | "In-app alerts (local notifications)" |
+| Pollar | Not integrated (`POLLAR_AVAILABLE=false`) | Everything. The track is dropped unless it is integrated | Join page says "coming in this build" |
+| Event stats (cost per attendee) | Admin link route and Firecrawl scrape code | The demo club's 42 attendees are **mock numbers** | Labelled `mock` in the stored source |
+| Policy compiler, Ask the Treasury | Claude paths implemented | Without `ANTHROPIC_API_KEY`: a regex heuristic (`mock-heuristic`) and a mock answerer | `source: mock-heuristic` in the UI, mock answers say MOCK |
+| Trust score and burn-down | Computed on the server and shown on the dashboard | Agreement % is empty until a person decides a claim | Shown as derived, with no extra table |
+| Demo identities and dev wallets | Local mode only | Never on a live chain | Labelled "Demo identities" and "Local dev wallet" |
+
+## Local setup (detailed)
+
+The quick path is in [Run it locally](#run-it-locally). This section covers the toolchain steps behind it.
 
 **Prerequisites**
 
-- Docker Desktop. The scripts cap containers at `--cpus=10 --memory=12g`. The validator uses 4 CPUs and 4 GB.
+- Docker Desktop. `docker/run.sh` caps containers at 10 CPUs and 12 GB by default. Override with `KITTY_DOCKER_CPUS` and `KITTY_DOCKER_MEM`. The validator uses 4 CPUs and 4 GB.
 - Git Bash (the scripts are bash).
-- Node.js 20 or newer (`agent/package.json` requires `>=20`).
-- For the Android dev build only: JDK 17+, Android SDK platform 37, build-tools 37.0.0, NDK 27.1.12297006. See [mobile/README.md](mobile/README.md).
+- Node.js 20 or newer for the agent package (`agent/package.json` requires `>=20`). The web README says Node 24, and this PC runs Node 24.
+- For the Android build only: `scripts/build-apk.sh` expects a portable JDK 17 and an Android SDK (platform 37, build-tools 37.0.0, NDK 27.1.12297006) under `.cache/android`. No script downloads them yet `[TBD: write down the toolchain download steps]`. See [mobile/README.md](mobile/README.md).
 
 **1. Build the program** in the pinned Anchor 1.2.2 image. Output: `target/deploy/kitty.so`.
 
@@ -317,38 +437,36 @@ npx tsc --noEmit
 ```bash
 cd web
 npm install
-cp .env.example .env.local        # never commit .env.local
+cp -n .env.example .env.local     # never commit .env.local
 npm run dev                       # http://localhost:3000
 ```
 
-For a live localnet run, fill in `AGENT_SECRET_KEY`, `NEXT_PUBLIC_KITTY_PROGRAM_ID`, `NEXT_PUBLIC_USDC_MINT` and `FINGERPRINT_KEY`, and add `ANTHROPIC_API_KEY` and `FIRECRAWL_API_KEY` for real extraction. The test USDC mint, the demo club and those three variables come from `cd web && npm run seed:local` (needs the validator and `npx supabase start` running first); `npm run e2e:local` then checks the whole flow on the local chain. Step by step: [web/README.md](web/README.md#run-it-locally).
+For a live localnet run, fill in `FINGERPRINT_KEY` and the Supabase keys. `AGENT_SECRET_KEY`, `NEXT_PUBLIC_KITTY_PROGRAM_ID` and `NEXT_PUBLIC_USDC_MINT` are written by `cd web && npm run seed:local`, which also creates the test USDC mint and the demo club (it needs the validator and `npx supabase start` running first). `npm run e2e:local` then checks the whole flow on the local chain. Add `ANTHROPIC_API_KEY` and `FIRECRAWL_API_KEY` only when you want real extraction. Step by step: [web/README.md](web/README.md#run-it-locally).
 
-**5. Android dev build.** Expo Go cannot run MWA, so use a development build on a device or an emulator with an MWA wallet. See [mobile/README.md](mobile/README.md).
-
-```bash
-cd mobile
-npm install
-npm run android                   # prebuild, Gradle, install, start Metro
-```
-
-**Program tests** (LiteSVM, in `programs/kitty/tests`):
+**5. Android app.** Expo Go cannot run MWA, so use a built APK or a development build, on a device or an emulator with an MWA wallet. See [mobile/README.md](mobile/README.md).
 
 ```bash
-bash docker/run.sh "cargo test -p kitty"
+bash scripts/build-apk.sh         # APK without any cloud service. ABIS=x86_64 for the emulator
+cd mobile && npm install && npm run android    # or: dev build, prebuild + Gradle + install + Metro
 ```
 
-`[TBD: paste the result summary at freeze]`
+**Program tests** (LiteSVM, in `programs/kitty/tests`). 38 of 38 passed on 28 Nov 2026 with these limits on Docker:
+
+```bash
+KITTY_DOCKER_CPUS=4 KITTY_DOCKER_MEM=6g bash docker/run.sh "cargo test -p kitty -- --test-threads=4"
+```
 
 ## Deployment (devnet + live link): pending founder go-ahead
 
-**Status: not done.** The founder asked for everything to stay local for now. The hackathon's main track needs a devnet program ID and a live link. Both are still to do. Nothing below has been run.
+**Status: not done, by the founder's choice.** The founder asked for everything to stay local, so nothing is deployed and nothing has contacted a public cluster or a hosted service. The hackathon's main track needs a devnet program ID and a live link. Both are still to do. Nothing below has been run.
 
 | Step | Status |
 |---|---|
-| Deploy `kitty` to devnet and record the program ID | `[TBD: devnet program ID]` |
-| Host the web app with a public URL, and connect a hosted Supabase project | `[TBD: live link]` |
-| Build and sign a release APK, and record its link | `[TBD: APK link]` |
-| Explorer links for one auto-pay, one approval and one rejected duplicate | `[TBD: explorer links]` |
+| Deploy `kitty` to devnet and record the program ID | `[TBD: devnet program ID, pending founder go-ahead]` |
+| Host the web app with a public URL, and connect a hosted Supabase project | `[TBD: live link, pending founder go-ahead]` |
+| Publish a release APK and record its link (two APKs exist locally in `dist/`, debug-signed, git-ignored) | `[TBD: APK link, pending founder go-ahead]` |
+| Explorer links for one auto-pay, one approval and one rejected duplicate | `[TBD: explorer links, devnet only]` |
+| Demo video, 2:00 max | `[TBD: video link]` |
 
 Use devnet only. No mainnet funds.
 

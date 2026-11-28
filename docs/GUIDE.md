@@ -4,6 +4,10 @@ Written 28 Nov 2026 ~02:00 IST by the research synthesizer. Time left at writing
 Sources: `NORTH_STAR.md`, `PLAN.md`, `CONTRACT.md`, `DECISIONS.md`, research `01`-`08`. Cites like (02) mean `docs/research/02-*.md`.
 Tags: **[V]** = I re-checked it myself today (8 targeted web calls + npm). **[R]** = from a research file, not re-checked. **[K]** = general knowledge or my inference, unverified. Anything unverified says so.
 
+> **Status note, 28 Nov 2026 (morning IST).** This guide was written before the build. The plan below assumed devnet, a Vercel deploy, hosted Supabase and an EAS cloud build. **The founder's instruction to keep everything local (`docs/DECISIONS.md`, 28 Nov 01:55) overrides those steps, so none of that was done.** What exists now: the program and its 38 tests (all pass), the agent package (318 tests pass), the web app, a mobile app with locally built APKs, a local Supabase, and an end-to-end test that passes 17 of 17 on a real local validator. Sections 5 and 12 carry the status. The rest of the guide is left as written, so read its devnet, Vercel, hosted-Supabase and EAS steps as "not done, pending founder go-ahead". Current facts: `README.md`, `docs/PLAN.md` (Checkpoint 2) and `docs/SUBMISSION.md`.
+>
+> How the section 0 findings landed: CC1 and CC2 applied (no sampling parameters; Docker image pinned to `v1.2.2`). CC3 and CC4 applied (wallet-linked profiles, a public view with no private columns). CC5: the program runs on a local **test mint** from `seed:local`, not Circle's devnet USDC. CC7 implemented (the Alexandria step runs on every claim when a Firecrawl key is set; mock until then). CC8: Codama clients for web and mobile. CC9: replaced by a local APK build, emulator-verified. CC10: FCM not implemented, alerts are local notifications. CC11: done, as invariant 9 (`SelfApproval`, error 6016). CC6 is moot while Pollar is not integrated.
+
 ---
 
 ## 0. Read this first: 11 findings that should change the plan or contract
@@ -156,6 +160,23 @@ Not changed (checked and fine): agent runs on Vercel Node routes with `maxDurati
 ## 5. Timeline (IST) from now to the deadline
 
 Gates are from NORTH_STAR; milestones from PLAN. Slack = time before the next hard gate.
+
+**Where we are against this timeline (28 Nov 2026, morning IST).** The table after this one is the plan as written at 02:00. It is kept for reference and has not been re-timed.
+
+| Item in the plan | Status |
+|---|---|
+| Keys sprint (Anthropic, Firecrawl, Supabase project, Vercel, GitHub, Expo, Pollar) | **Not done.** No Anthropic or Firecrawl key has been added, so receipt reading and Firecrawl are mock. Supabase is the local stack. There is no GitHub remote and no Vercel project. Expo/EAS is not used |
+| M1 program, tests, G1 and C2 gates | **Done locally.** Anchor 1.2.2 in Docker, 38 of 38 tests pass (re-run 28 Nov). Devnet deploy **not done** (founder: keep local) |
+| M2 agent package | **Done.** 318 tests pass. Live Claude and Firecrawl calls **not run** (no keys) |
+| M3 web app, C3 | **Done.** `tsc`, lint and `npm run build` pass |
+| M4 integration, C4 (end-to-end) | **Done on a local validator and local Supabase: 17 of 17 checks pass.** Not run on devnet |
+| EAS smoke build (CC9), M5 release APK, C8 | **Replaced by a local APK build** (`scripts/build-apk.sh`). The x86_64 APK ran on an Android 15 emulator with the Solana Mobile fake wallet, including an MWA-signed approval that paid out. The arm64 APK is built but not run on real hardware. No physical phone has been used. Seeker badge not verified |
+| C5 prod URL on Vercel, C6 clean-browser run on a live link | **Not done** (founder: keep local) |
+| Real-user run, Project Feedback Session notes | **Not done** |
+| M6 Pollar | **Not integrated.** The track is dropped unless it is integrated before freeze |
+| M7 polish: demo data, README, SUBMISSION, demo script | **Mostly done:** curated demo club (`demo:reset`), README, SUBMISSION and a 2:00 local demo script are updated. Demo GIF, video and web screenshots **not made** |
+| Safety video, final video, form, repo public | **Not done.** Founder items |
+
 
 | When (IST) | What | Founder action | Slack / risk |
 |---|---|---|---|
@@ -486,7 +507,7 @@ Pitch angle (07): Kitty is not an agent wallet. It is a spend-control layer wher
 
 | # | Point | What each source said | Our conclusion | Conf. |
 |---|---|---|---|---|
-| 1 | Anchor repo and image | 01: docs use otter-sec/anchor, image on Quay, Docker Hub tops at v1.0.2; workers.dev script builds 1.1.2 from the solana-foundation fork. Today: Quay has `v1.2.2` (28 Oct 2026). solana-foundation/anchor release list shows the same v1.2.2 and 0.32.3 dates as otter-sec's [V] | Use `quay.io/ottersec/anchor:v1.2.2`. The two repos look like one repo under two names (inference). Image contents (Solana CLI, `cargo build-sbf`, Rust version) unverified; image not pulled yet | High on tag; Medium on contents |
+| 1 | Anchor repo and image | 01: docs use otter-sec/anchor, image on Quay, Docker Hub tops at v1.0.2; workers.dev script builds 1.1.2 from the solana-foundation fork. Today: Quay has `v1.2.2` (28 Oct 2026). solana-foundation/anchor release list shows the same v1.2.2 and 0.32.3 dates as otter-sec's [V] | Use `quay.io/ottersec/anchor:v1.2.2`. The two repos look like one repo under two names (inference). Image pulled and used for every build and test since. Contents per `docs/DEPLOYMENTS.md`: Anchor CLI 1.2.2, Solana CLI 4.1.2, platform-tools v1.54, rustc 1.99.1 | High |
 | 2 | Does Anchor 2 exist | 01: no v2/rc in the 8 latest GitHub releases. Quay: `latest` = v2.0.0-rc.4, rc.3 also (14 Nov) [V] | RCs exist; stable is 1.2.2; ignore them; never pull `latest` | High |
 | 3 | Claude model IDs and prices | 02 (live docs 28 Nov): opus-5-5 $4/$20, sonnet-5-5 $2/$10, haiku-5-5 "from" $0.10/$0.50, fable-5-2 $8/$40. Bundled skill cache (6 Oct): fable-5-1 $10/$50; Haiku 5.5 $0.10/$0.50 for prompts up to 100K, then $0.50/$2.50. Our own runtime also reports `claude-sonnet-5-5` | Use `claude-sonnet-5-5`. IDs carry no date suffix. Haiku "from" = up to 100K tokens, consistent. Skill is older for Fable; irrelevant to us | High (Sonnet/Opus/Haiku); Medium (fable-5-2, single source) |
 | 4 | Vercel Hobby duration | 02: Hobby 10 s, Pro 60 s (search snippet of an old guide). 05: Hobby default and max 300 s | Fetched the primary page today: Hobby 300 s default and max with fluid compute, enabled by default (page updated 2026-08-24) [V]. 02's number is stale. Verify with `vercel inspect --json` | High |
@@ -502,13 +523,16 @@ Pitch angle (07): Kitty is not an agent wallet. It is a spend-control layer wher
 | 14 | ACFE numbers | 08: $251k "average" vs $114k median for expense reimbursement; 89% asset misappropriation. PDF did not extract | Cite none | High that they are unverified |
 | 15 | Dev3pack rules | 07: criteria, judges, feedback session, submission rules not public; two-stage judging and 2:00 cap only in the brief. Today: FAQ questions visible, answers hidden; the visible list lacks the AI-code question that 07 listed [V] | Follow the brief. Founder reads the FAQ answers in a browser or asks on Telegram | Medium |
 | 16 | Dev3pack organizer / timezone | Site: Dev3pack. Coinpedia: Solana Foundation and UTC-12:00 | Unresolved. T stays 11:30 IST until the countdown says otherwise | Low |
-| 17 | Supabase `signInWithWeb3` maturity | 05: documented GA-style; one snippet says beta for some projects; commit dated Apr 2025 | Assume it works in browsers; 20-minute spike; fallback = our own challenge/verify route | Medium |
-| 18 | Mobile scaffold entry point | 03: CLI `npx solana-mobile@latest create` vs docs `npm create solana-dapp@latest` | Use the CLI with `--list-templates` | Medium |
-| 19 | SGT package and transferability | 03: brief says `skr-js`; docs say `@solana-mobile/skr-genesis-token`. SGT transfer rules conflict between pages | Use the docs name; do not rely on a stable token address | Medium |
+| 17 | Supabase `signInWithWeb3` maturity | 05: documented GA-style; one snippet says beta for some projects; commit dated Apr 2025 | Verified on the **local** Supabase stack with a browser dev wallet and a nacl wallet adapter (`docs/DECISIONS.md`). The phone and server routes also use our own wallet-signed session. Not tried on a hosted project | Medium-High (local); not tested hosted |
+| 18 | Mobile scaffold entry point | 03: CLI `npx solana-mobile@latest create` vs docs `npm create solana-dapp@latest` | Used the CLI (0.6.0) with the `expo-kit-anchor` template. It worked (`docs/DECISIONS.md`) | High |
+| 19 | SGT package and transferability | 03: brief says `skr-js`; docs say `@solana-mobile/skr-genesis-token`. SGT transfer rules conflict between pages | Used the docs name. The badge code does a read-only mainnet check and fails soft. **Not verified on a Seeker wallet.** Do not rely on a stable token address | Medium |
 | 20 | USDC share of Solana stablecoins | 06: 46.8% (DeFiLlama), about 56% (Spark), 75-80% (Artemis). Supply about $16.7B (Artemis, 9 Aug 2026, via Solana Compass) | Quote no share. If needed: supply with date and source | Medium (supply); Low (share) |
 | 21 | Open Collective as comparator | 06: public expense pages; crypto payouts unverified | Position as "closest we found"; check USDC support before pitching | Medium |
-| 22 | litesvm | 01: Rust 0.18 needs Rust 1.97.1+; TS API unverified | npm `litesvm` 1.6.2 exists [V]; Rust MSRV is a G1 check | Medium |
+| 22 | litesvm | 01: Rust 0.18 needs Rust 1.97.1+; TS API unverified | Resolved: the image's rustc 1.99.1 builds litesvm 0.18 and the Rust tests run (38 of 38 pass). The npm `litesvm` fallback was not needed | High |
 | 23 | Minor conflicts | Realms status; Rise pricing; Monolith prize pool ($125k vs $135k); CLOCK IN reveal date (06, 03) | Irrelevant to the product; do not use in pitch | - |
+| 24 | Does the whole flow work end to end? | Plan (section 8, C4) asked for an end-to-end run on devnet | Run on a real local validator and local Supabase through the real app API: **17 of 17 checks pass** (auto-pay in one transaction, 2-of-2 approval, self-approval blocked, duplicate rejected, AI-forged receipts flagged, pause, verdict hash equals the chain hash, private files). Receipt reading was the mock reader. Devnet was not run | High for local; none for devnet |
+| 25 | Can an Android build be made on this Windows PC without EAS? | Section 4 assumed EAS cloud builds because the Android SDK on Windows was unverified (03) | Yes. `scripts/build-apk.sh` builds locally with a portable JDK 17 and Android SDK, after fixes for MAX_PATH, a JDK loopback error and Git Bash path conversion (`docs/OBSTACLES.md`). No cloud service was used | High |
+| 26 | Does MWA signing work on the emulator? | Section 9 listed the fake wallet as "Windows unverified" (03) | Yes, on an Android 15 emulator. The fake wallet sends transactions itself, so the phone needs `adb reverse` for ports 8899 and 8900. An MWA-signed `approve_claim` released a 120 USDC payout. Not tried on a physical phone or with a real wallet app | High (emulator); none (hardware) |
 
 ---
 

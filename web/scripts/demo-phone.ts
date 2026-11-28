@@ -3,6 +3,7 @@
  *
  *   cd web
  *   npm run demo:phone -- <PHONE_WALLET_PUBKEY>        (or: set PHONE_WALLET=<pubkey>)
+ *   npm run demo:phone -- AbCd..WxYz                   (the shortened key from the app's Activity tab, after "Request to join")
  *   npm run demo:phone -- --reset                      (put approver2 back instead of the phone)
  *   npm run demo:phone -- <PUBKEY> --club <uuid|onchain id|name prefix>     (default: the club named "Dev3pack…")
  *

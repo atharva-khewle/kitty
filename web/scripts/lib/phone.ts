@@ -41,19 +41,31 @@ async function findClub(ref: string): Promise<ClubRow> {
   return row;
 }
 
+/** The app shows the wallet shortened ("AbCd..WxYz", Activity tab). Resolve it from the club's join requests and members. */
+const SHORT_KEY = /^([1-9A-HJ-NP-Za-km-z]{3,8})\.{2,3}([1-9A-HJ-NP-Za-km-z]{3,8})$/;
+
+async function resolveShortKey(clubId: string, short: string): Promise<string> {
+  const [, head, tail] = short.match(SHORT_KEY)!;
+  const { createSupabaseStore } = await import("@/server/store/supabase");
+  const hits = (await createSupabaseStore().listMembers(clubId)).map((m) => m.wallet).filter((w) => w.startsWith(head) && w.endsWith(tail));
+  if (hits.length === 1) return hits[0];
+  if (hits.length === 0) throw new Error(`no join request or member matches ${short}. On the phone, tap "Request to join" for this club first, or pass the full public key`);
+  throw new Error(`${short} matches several wallets (${hits.join(", ")}); pass the full public key`);
+}
+
 export async function setupPhoneApprover(opts: { phone?: string; reset?: boolean; club?: string }): Promise<PhoneSetup> {
   assertLocalRpc();
   const reset = Boolean(opts.reset);
   if (!reset) {
     if (!opts.phone) throw new Error("pass the phone wallet's public key: npm run demo:phone -- <PUBKEY>   (or set PHONE_WALLET)");
-    if (!isAddress(opts.phone)) throw new Error(`"${opts.phone}" is not a valid Solana public key (base58, 32 bytes)`);
+    if (!isAddress(opts.phone) && !SHORT_KEY.test(opts.phone)) throw new Error(`"${opts.phone}" is not a valid Solana public key (base58, 32 bytes) or a shortened one like AbCd..WxYz`);
   }
-  const phone = reset ? null : address(opts.phone!);
   const programId = programIdFromIdl();
   const rpc = createRpc(rpcUrl());
   await waitForRpc(rpc);
 
   const club = await findClub(opts.club ?? "Dev3pack");
+  const phone = reset ? null : address(isAddress(opts.phone!) ? opts.phone! : await resolveShortKey(club.id, opts.phone!));
   if (club.onchain_id === null || !club.pda) throw new Error(`club "${club.name}" has no on-chain account`);
   const clubPda = address(club.pda);
   const onchain = await fetchMaybeClub(rpc, clubPda);

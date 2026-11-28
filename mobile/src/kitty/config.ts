@@ -14,7 +14,7 @@ export const API_URL: string = (process.env.EXPO_PUBLIC_API_URL || 'http://local
  * `icon` a path relative to it (web/src/app/favicon.ico is served at /favicon.ico).
  */
 export const APP_URI: string = (process.env.EXPO_PUBLIC_APP_URI || API_URL).replace(/\/+$/, '')
-export const APP_ICON = 'favicon.ico'
+export const APP_ICON = 'kitty-icon.png'
 
 /** Optional override. Normally learnt from GET {API}/api/config (programId). */
 export const KITTY_PROGRAM_ID: string | undefined = process.env.EXPO_PUBLIC_KITTY_PROGRAM_ID || undefined
