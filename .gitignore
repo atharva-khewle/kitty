@@ -10,8 +10,8 @@ test-ledger/
 keys/
 dist/
 .expo/
-android/
-ios/
+mobile/android/
+mobile/ios/
 *.apk
 .vercel
 .DS_Store

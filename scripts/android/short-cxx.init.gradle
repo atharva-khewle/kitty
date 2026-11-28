@@ -1,0 +1,17 @@
+// Windows only: keep native builds clear of MAX_PATH problems.
+//  1) use CMake 3.31.6, whose ninja (1.12.x) is long-path aware (needs LongPathsEnabled=1);
+//     the SDK default CMake 3.22.1 ships ninja 1.10, which is not;
+//  2) every module's CMake build tree goes to a short drive (subst of .cache/cx).
+// Sources and everything else keep their real paths.
+def cxRoot = System.getenv("KITTY_CXX_ROOT")
+if (cxRoot) {
+  allprojects { p ->
+    ['com.android.library', 'com.android.application'].each { id ->
+      p.plugins.withId(id) {
+        def shortName = p.name.replaceAll('[^A-Za-z0-9]', '').take(10)
+        p.android.externalNativeBuild.cmake.buildStagingDirectory = new File("${cxRoot}/${shortName}")
+        p.android.externalNativeBuild.cmake.version = "3.31.6"
+      }
+    }
+  }
+}
