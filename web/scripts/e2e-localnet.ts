@@ -560,7 +560,7 @@ async function main() {
       const a = need<{ claimId: string }>("a");
       const view = await http("GET", `/api/claims/${a.claimId}?via=api`, "member1");
       const recUrl = (view.json as { receiptUrl?: string } | null)?.receiptUrl;
-      assert(view.status === 200 && recUrl?.startsWith("/api/receipt-file?"), `claim via=api receiptUrl: ${recUrl}`);
+      assert(view.status === 200 && typeof recUrl === "string" && recUrl.startsWith("/api/receipt-file?"), `claim via=api receiptUrl: ${recUrl}`);
       const got = await fetch(`${BASE}${recUrl}`);
       eq(got.status, 200, "read link GET");
       assert(Buffer.from(await got.arrayBuffer()).equals(Buffer.from(A.bytes)), "receipt bytes served through the API differ from the filed file");
@@ -613,12 +613,16 @@ async function main() {
     eq(d.totals.depositedMinor, chain.totalDeposited, "deposited");
     eq(d.club.policy.threshold, 2, "threshold");
     eq(d.budgets.length, 4, "budgets");
-    eq(d.members.active, 2, "active members");
+    // The seed makes member1 and member2 active; `demo:phone` may add phone wallets on top, which is expected.
+    const active = ((await db.from("members").select("wallet").eq("club_id", row.id).eq("status", "active")).data ?? []).map((m) => m.wallet as string);
+    assert(active.includes(pubs.member1) && active.includes(pubs.member2), `seeded members not both active: ${active.join(", ")}`);
+    eq(d.members.active, active.length, "active members (API vs database)");
+    const extra = active.length - 2;
     const stats = (await http("GET", "/api/stats", null)).json as { featuredClubId: string | null; clubs: number } | null;
     eq(stats?.featuredClubId, row.id, "featured club id (must be the demo club, not E2E)");
     const total = (await db.from("clubs").select("id", { count: "exact", head: true })).count ?? 0;
     assert((stats?.clubs ?? 0) < total || !(await db.from("clubs").select("id").like("name", "E2E %").limit(1)).data?.length, "stats.clubs still counts the E2E club");
-    return `vault ${fmtUsdc(d.totals.vaultMinor)} USDC, ${d.budgets.map((b) => b.name).join("/")}`;
+    return `vault ${fmtUsdc(d.totals.vaultMinor)} USDC, ${d.budgets.map((b) => b.name).join("/")}${extra ? `, ${extra} extra member(s) from demo:phone` : ""}`;
   });
 
   await sleep(0);

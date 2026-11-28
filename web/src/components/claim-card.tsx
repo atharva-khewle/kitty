@@ -1,12 +1,13 @@
 "use client";
 
-import { Bot, ChevronDown, ChevronUp, Check, FileText, X } from "lucide-react";
-import { useState } from "react";
+import { Bot, ChevronDown, ChevronUp, Check, FileText, QrCode, X } from "lucide-react";
+import { QRCodeSVG } from "qrcode.react";
+import { useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { useApi } from "@/lib/api";
 import type { ClaimRow, PublicClaim, VerdictReason } from "@/lib/types";
 import { formatUsdc } from "@/lib/usdc";
-import { AddrLink, HashChip, RiskChip, StatusChip, TxLink } from "./bits";
+import { AddrLink, CopyButton, HashChip, RiskChip, StatusChip, TxLink } from "./bits";
 import { ProvenanceBadge } from "./extras";
 import { Badge, Button, Card, Notice } from "./ui";
 
@@ -35,6 +36,56 @@ export function ReasonList({ reasons }: { reasons: VerdictReason[] }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+const noopSubscribe = () => () => {};
+
+/**
+ * "Approval blink": the Solana Action for this claim as a URL, a `solana-action:` link and a QR code, so an approver can
+ * act from any Actions-aware wallet without opening the dashboard. The origin is read in the browser (nothing to guess).
+ */
+function ApprovalBlink({ claimId }: { claimId: string }) {
+  const [shown, setShown] = useState(false);
+  const origin = useSyncExternalStore(noopSubscribe, () => window.location.origin, () => "");
+  const actionUrl = `${origin}/api/actions/approve/${claimId}`;
+  const uri = `solana-action:${encodeURIComponent(actionUrl)}`;
+  return (
+    <div className="mt-2">
+      <button
+        type="button"
+        onClick={() => setShown((v) => !v)}
+        aria-expanded={shown}
+        className="inline-flex items-center gap-1 text-xs text-muted hover:text-fg"
+      >
+        <QrCode className="size-3.5" aria-hidden /> Approval blink {shown ? <ChevronUp className="size-3.5" aria-hidden /> : <ChevronDown className="size-3.5" aria-hidden />}
+      </button>
+      {shown && origin ? (
+        <div className="mt-2 space-y-3 rounded-xl bg-card2 px-3 py-3">
+          <p className="text-xs text-muted">Approve or reject this claim from any Solana wallet: open the link, or scan the QR code with a wallet.</p>
+          <div className="flex flex-col gap-4 sm:flex-row">
+            <div className="shrink-0 self-start rounded-xl bg-white p-3">
+              <QRCodeSVG value={uri} size={132} />
+            </div>
+            <div className="min-w-0 flex-1 space-y-3">
+              <div className="space-y-1">
+                <div className="text-xs font-medium text-muted">Action URL</div>
+                <p className="break-all rounded-lg bg-card px-3 py-2 font-mono text-xs">{actionUrl}</p>
+                <CopyButton text={actionUrl} label="Copy URL" />
+              </div>
+              <div className="space-y-1">
+                <div className="text-xs font-medium text-muted">Wallet link</div>
+                <p className="break-all rounded-lg bg-card px-3 py-2 font-mono text-xs">{uri}</p>
+                <CopyButton text={uri} label="Copy link" />
+              </div>
+            </div>
+          </div>
+          <p className="text-xs text-muted">
+            Works with any Actions-aware wallet that can reach this server. Unfurling on X/Telegram needs a public HTTPS URL; this build is local only.
+          </p>
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -141,6 +192,8 @@ export function ClaimCard({ claim, categoryName, threshold, viewer, busy, onDeci
           </button>
         </div>
       </div>
+
+      {open_ && claim.claim_pda ? <ApprovalBlink claimId={claim.id} /> : null}
 
       {open ? (
         <div className="mt-3 space-y-3 border-t border-border pt-3 text-sm">
