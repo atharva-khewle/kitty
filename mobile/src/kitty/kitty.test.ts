@@ -33,6 +33,7 @@ vi.mock('./config', async (orig) => ({
 
 import { authMessage, buildAuthHeaders, createSession, extractSignature, sessionMessage, sha256Hex } from './api'
 import { formatUsdc, parseUsdc } from './format'
+import { clearSession, loadSession, saveSession, SESSION_STORAGE_KEY, type KeyValueStore } from './session-store'
 import {
   ASSOCIATED_TOKEN_PROGRAM,
   buildApproveClaimInstruction,
@@ -294,6 +295,79 @@ describe('on-chain decoding and instruction building', () => {
     expect(describeKittyError({ context: { code: 6006 } })).toBe('Club is paused')
     expect(describeKittyError({ context: { code: 6016 } })).toBe('You cannot approve a claim filed for yourself')
     expect(describeKittyError(new Error('User declined the request'))).toBe('Request was declined in the wallet')
+  })
+
+  it('never returns an empty message (native MWA errors can have none)', () => {
+    class CancellationException extends Error {}
+    const nativeCancel = new CancellationException('')
+    nativeCancel.name = 'CancellationException'
+    expect(describeKittyError(nativeCancel)).toMatch(/wallet cancelled the request/)
+    expect(describeKittyError({ code: 'ERROR_WALLET_NOT_FOUND', message: '' })).toBe('ERROR_WALLET_NOT_FOUND')
+    expect(describeKittyError({ name: 'java.util.concurrent.CancellationException' })).toMatch(/wallet cancelled/)
+    expect(describeKittyError(new Error('boom', { cause: new Error('') }))).toBe('boom')
+    expect(describeKittyError(new Error('-4/transactions not submitted'))).toBe('transactions not submitted')
+    expect(describeKittyError(new Error('-32603/Error while processing sign request'))).toBe(
+      'Error while processing sign request',
+    )
+    expect(describeKittyError(new Error(''))).toMatch(/failed without a message/)
+    expect(describeKittyError(undefined)).toMatch(/failed without a message/)
+    expect(describeKittyError({})).toMatch(/failed without a message/)
+  })
+})
+
+describe('session persistence (secure store)', () => {
+  const memory = (): KeyValueStore & { data: Map<string, string> } => {
+    const data = new Map<string, string>()
+    return {
+      data,
+      getItem: async (k) => data.get(k) ?? null,
+      setItem: async (k, v) => void data.set(k, v),
+      deleteItem: async (k) => void data.delete(k),
+    }
+  }
+  const MIN = 60_000
+  const now = 1_000_000_000_000
+
+  it('round-trips a valid session', async () => {
+    const store = memory()
+    await saveSession(store, { wallet: 'W', token: 'tok', exp: now + 30 * 60_000 })
+    expect(await loadSession(store, now, MIN)).toEqual({ wallet: 'W', token: 'tok', exp: now + 30 * 60_000 })
+  })
+
+  it('drops (and deletes) an expired or nearly expired session', async () => {
+    const store = memory()
+    await saveSession(store, { wallet: 'W', token: 'tok', exp: now + MIN - 1 })
+    expect(await loadSession(store, now, MIN)).toBeNull()
+    expect(store.data.has(SESSION_STORAGE_KEY)).toBe(false)
+  })
+
+  it('ignores garbage and storage failures', async () => {
+    const store = memory()
+    store.data.set(SESSION_STORAGE_KEY, '{not json')
+    expect(await loadSession(store, now, MIN)).toBeNull()
+    store.data.set(SESSION_STORAGE_KEY, JSON.stringify({ wallet: 'W', token: 1, exp: now + 3_600_000 }))
+    expect(await loadSession(store, now, MIN)).toBeNull()
+    const broken: KeyValueStore = {
+      getItem: async () => {
+        throw new Error('keystore locked')
+      },
+      setItem: async () => {
+        throw new Error('keystore locked')
+      },
+      deleteItem: async () => {
+        throw new Error('keystore locked')
+      },
+    }
+    expect(await loadSession(broken, now, MIN)).toBeNull()
+    await expect(saveSession(broken, { wallet: 'W', token: 't', exp: now + 3_600_000 })).resolves.toBeUndefined()
+    await expect(clearSession(broken)).resolves.toBeUndefined()
+  })
+
+  it('clearSession removes it', async () => {
+    const store = memory()
+    await saveSession(store, { wallet: 'W', token: 'tok', exp: now + 3_600_000 })
+    await clearSession(store)
+    expect(await loadSession(store, now, MIN)).toBeNull()
   })
 })
 

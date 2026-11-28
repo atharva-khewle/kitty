@@ -40,6 +40,11 @@ export function useClubRealtime(clubUuid: string | undefined) {
     let cancelled = false
     let teardown: (() => void) | undefined
     setStatus('connecting')
+    // A phone that cannot reach the Supabase host (e.g. no adb reverse for 54321) would stay "connecting" forever:
+    // give up after a while and let the 5 s polling carry the feed.
+    const giveUp = setTimeout(() => {
+      if (status === 'connecting') setStatus('off')
+    }, 10_000)
     // Lazy import: supabase-js is only loaded when realtime is configured.
     import('@supabase/supabase-js')
       .then(({ createClient }) => {
@@ -62,6 +67,7 @@ export function useClubRealtime(clubUuid: string | undefined) {
       .catch(() => setStatus('off'))
     return () => {
       cancelled = true
+      clearTimeout(giveUp)
       teardown?.()
       setStatus('off')
     }

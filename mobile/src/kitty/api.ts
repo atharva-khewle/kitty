@@ -4,7 +4,8 @@
 //   POST /api/join                   signed: request to join (pending until the admin activates you)
 //   GET  /api/clubs/[id]             club + budgets + claims + events. Signed-in viewers also get the
 //                                    private claim fields (member, note, has_file)
-//   POST /api/upload-url             signed: signed Storage upload target for the receipt photo
+//   POST /api/upload-url             signed: upload target for the receipt photo. We ask for `via: "api"`: the bytes
+//                                    are PUT to the API itself (never to a Supabase host the phone cannot reach)
 //   POST /api/claims                 signed: AI check + relay; NDJSON stream of pipeline steps
 //   POST /api/claims/[id]/decision   signed: record an approver's approve/reject (+ the on-chain txSig)
 //   GET  /api/claims/[id]            signed: private claim + short-lived receipt URL
@@ -148,11 +149,37 @@ export function absoluteUrl(urlOrPath: string): string {
   return /^https?:\/\//i.test(urlOrPath) ? urlOrPath : `${API_URL}${urlOrPath.startsWith('/') ? '' : '/'}${urlOrPath}`
 }
 
+/**
+ * Android blocks the app's network (even DNS for "localhost") for a moment after a wallet screen closes. Those
+ * failures happen before any byte is sent, so they are safe to retry for every method, writes included.
+ */
+const CONNECT_FAILURE =
+  /UnknownHost|Unable to resolve|ConnectException|Failed to connect|ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|Network request failed/i
+const RETRY_DELAYS_MS = [500, 1000, 2000]
+
+async function retryConnect<T>(op: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await op()
+    } catch (e) {
+      const delay = RETRY_DELAYS_MS[attempt]
+      if (
+        delay === undefined ||
+        (e as Error)?.name === 'AbortError' ||
+        !CONNECT_FAILURE.test(String((e as Error)?.message))
+      ) {
+        throw e
+      }
+      await new Promise((resolve) => setTimeout(resolve, delay))
+    }
+  }
+}
+
 async function request(path: string, init: RequestInit & { timeoutMs?: number } = {}): Promise<unknown> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), init.timeoutMs ?? 30_000)
   try {
-    const res = await fetch(`${API_URL}${path}`, { ...init, signal: controller.signal })
+    const res = await retryConnect(() => fetch(`${API_URL}${path}`, { ...init, signal: controller.signal }))
     const body = await parse(res)
     if (!res.ok) throw new ApiError(errorMessage(body, res.status), res.status, body)
     return body
@@ -220,7 +247,8 @@ export async function joinClub(
 // ---------------------------------------------------------------------------------------------
 
 export interface UploadTarget {
-  mode: 'signed' | 'memory' | string
+  /** 'api' = PUT to our own API (the phone only needs the API host); 'signed' = a Supabase signed upload (older servers). */
+  mode: 'api' | 'signed' | 'memory' | string
   /** Storage object path to quote back in POST /api/claims. */
   path: string
   /** Absolute URL to PUT the bytes to. */
@@ -234,19 +262,25 @@ export async function requestUploadUrl(
   const res = (await signedJson('/api/upload-url', auth, {
     clubId: input.clubId,
     contentType: input.contentType,
+    via: 'api',
   })) as Record<string, any>
   if (!res?.url || !res?.path) throw new Error('Upload URL response is missing `path` or `url`')
-  return { mode: String(res.mode ?? 'signed'), path: String(res.path), url: absoluteUrl(String(res.url)) }
+  return { mode: String(res.mode ?? 'api'), path: String(res.path), url: absoluteUrl(String(res.url)) }
 }
 
-/** PUT the local file to the signed target (raw body; works for Supabase signed uploads and memory mode). */
+/** PUT the local file to the upload target (raw body). Normally our own API, which writes it to private storage. */
 export async function uploadReceipt(
   target: UploadTarget,
   fileUri: string,
   contentType: string,
   supabaseAnonKey?: string | null,
 ): Promise<void> {
-  const blob = await (await fetch(fileUri)).blob()
+  let blob: Blob
+  try {
+    blob = await (await fetch(fileUri)).blob()
+  } catch (e) {
+    throw new Error(`Could not read the receipt photo from the phone (${(e as Error)?.message ?? 'unknown error'})`)
+  }
   const headers: Record<string, string> = {
     'content-type': contentType,
     'cache-control': 'max-age=3600',
@@ -256,7 +290,14 @@ export async function uploadReceipt(
     headers.apikey = supabaseAnonKey
     headers.authorization = `Bearer ${supabaseAnonKey}`
   }
-  const res = await fetch(target.url, { method: 'PUT', headers, body: blob })
+  let res: Response
+  try {
+    res = await retryConnect(() => fetch(target.url, { method: 'PUT', headers, body: blob }))
+  } catch (e) {
+    throw new Error(
+      `Cannot upload the receipt: the phone cannot reach ${new URL(target.url).origin} (${(e as Error)?.message ?? 'network error'})`,
+    )
+  }
   if (!res.ok) {
     const body = await parse(res)
     throw new ApiError(`Receipt upload failed: ${errorMessage(body, res.status)}`, res.status, body)
@@ -349,12 +390,14 @@ export async function submitClaim(
   try {
     let res
     try {
-      res = await streamingFetch(`${API_URL}/api/claims`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', accept: 'application/x-ndjson', ...headers },
-        body,
-        signal: controller.signal,
-      })
+      res = await retryConnect(() =>
+        streamingFetch(`${API_URL}/api/claims`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', accept: 'application/x-ndjson', ...headers },
+          body,
+          signal: controller.signal,
+        }),
+      )
     } catch (e) {
       if ((e as Error)?.name === 'AbortError') throw new Error('The AI check timed out')
       throw new Error(`Cannot reach the Kitty API at ${API_URL} (${(e as Error)?.message ?? 'network error'})`)
@@ -421,7 +464,8 @@ export async function recordDecision(
 /** Staff / owner only: a short-lived URL for the receipt image. */
 export async function fetchReceiptUrl(auth: AuthContext, claimId: string): Promise<string | null> {
   const headers = await authHeaders(auth, '')
-  const res = (await request(`/api/claims/${encodeURIComponent(claimId)}`, {
+  // `via=api`: the receipt link points at the API itself (/api/receipt-file), not at a Supabase host.
+  const res = (await request(`/api/claims/${encodeURIComponent(claimId)}?via=api`, {
     headers: { accept: 'application/json', ...headers },
   })) as Record<string, unknown>
   return typeof res?.receiptUrl === 'string' ? absoluteUrl(res.receiptUrl) : null

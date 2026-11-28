@@ -99,12 +99,18 @@ export function Button({
       accessibilityRole="button"
       disabled={off}
       onPress={onPress}
-      className={`flex-row items-center justify-center rounded-xl ${small ? 'px-4 py-2' : 'px-6 py-3.5'} ${bg} ${off ? 'opacity-50' : ''}`}
+      className={`flex-row items-center justify-center rounded-xl ${small ? 'px-3 py-2' : 'px-4 py-3.5'} ${bg} ${off ? 'opacity-50' : ''}`}
     >
       {loading ? (
         <ActivityIndicator color={variant === 'primary' || variant === 'danger' ? '#fff' : '#d97706'} />
       ) : null}
-      <Text className={`${loading ? 'ml-2' : ''} ${small ? 'text-sm' : 'text-base'} font-bold ${fg}`}>{label}</Text>
+      {/* One line, always (screens give the button enough room, see the Approvals row). */}
+      <Text
+        numberOfLines={1}
+        className={`${loading ? 'ml-2' : ''} shrink ${small ? 'text-sm' : 'text-base'} font-bold ${fg}`}
+      >
+        {label}
+      </Text>
     </Pressable>
   )
 }
@@ -126,9 +132,16 @@ export function Badge({ label, tone = 'gray' }: { label: string; tone?: Tone }) 
     blue: 'text-sky-800 dark:text-sky-200',
     gray: 'text-gray-700 dark:text-gray-300',
   }
+  // The pill sizes itself to the text and must never wrap: on Android the measured width can come out a pixel
+  // narrower than the drawn text, which dropped the last word ("You are an"). Two trailing figure spaces add
+  // invisible slack to both the measured and the laid-out width, and the simple break strategy avoids the
+  // high-quality balancer re-breaking a line that already fits.
   return (
-    <View className={`self-start rounded-full px-2.5 py-1 ${cls[tone]}`}>
-      <Text className={`text-xs font-bold ${txt[tone]}`}>{label}</Text>
+    <View className={`shrink-0 self-start rounded-full py-1 pl-3 pr-2 ${cls[tone]}`}>
+      <Text numberOfLines={1} textBreakStrategy="simple" className={`text-xs font-bold ${txt[tone]}`}>
+        {label}
+        {'\u2007\u2007'}
+      </Text>
     </View>
   )
 }

@@ -1,7 +1,7 @@
 import { useMutation } from '@tanstack/react-query'
 import { openURL } from 'expo-linking'
 import { useState } from 'react'
-import { ActivityIndicator, Image, Pressable, RefreshControl, Text, View } from 'react-native'
+import { ActivityIndicator, Image, Pressable, RefreshControl, Text, useWindowDimensions, View } from 'react-native'
 import { Badge, Button, Card, Chip, ErrorText, Muted, Screen, SectionLabel, Title } from '../../components/ui'
 import { ReasonList, statusLabel, statusTone, TxLink } from '../../components/verdict-card'
 import { isLiveClaim, useDecision } from '../../features/approvals/use-decision'
@@ -21,6 +21,8 @@ export default function ApprovalsScreen() {
   const { sessionToken, signIn } = useSession()
   const { getExplorerUrl } = useNetwork()
   const decision = useDecision()
+  // Below ~340 dp the two buttons stack (the long label would not fit next to Reject on one line).
+  const narrow = useWindowDimensions().width < 340
   const [rejectingId, setRejectingId] = useState<string | null>(null)
   const [reasonCode, setReasonCode] = useState<number>(REJECT_REASONS[0].code)
 
@@ -109,7 +111,6 @@ export default function ApprovalsScreen() {
           <TxLink label="View" signature={result.txSig} />
         </Card>
       ) : null}
-      {decision.error ? <ErrorText>{describeKittyError(decision.error)}</ErrorText> : null}
 
       <SectionLabel>Needs a decision ({actionable.length})</SectionLabel>
       {actionable.length === 0 ? <Muted>Nothing waiting. New claims appear here within a few seconds.</Muted> : null}
@@ -126,6 +127,30 @@ export default function ApprovalsScreen() {
         const canApprove = isApprover && canAct && !mine && !own && !paused
         const category = club?.budgets.find((b) => b.categoryId === claim.categoryId)?.name
         const thisBusy = busyClaimId === claim.id
+        const failedHere = decision.isError && decision.variables?.claim.id === claim.id
+        const failure = failedHere ? (
+          <View className="mt-3 rounded-xl border border-red-300 bg-red-50 p-3 dark:border-red-800 dark:bg-red-950">
+            <Text className="text-sm font-bold text-red-700 dark:text-red-300">
+              {decision.variables?.action === 'reject' ? 'Reject' : 'Approval'} did not go through
+            </Text>
+            <Text className="mt-1 text-sm text-red-700 dark:text-red-300">
+              {decision.error?.message || describeKittyError(decision.error)}
+            </Text>
+            <View className="mt-3 flex-row gap-3">
+              <View style={{ flex: 2 }}>
+                <Button
+                  label="Try again"
+                  small
+                  disabled={decision.isPending}
+                  onPress={() => decision.variables && decision.mutate(decision.variables)}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Button label="Dismiss" variant="secondary" small onPress={() => decision.reset()} />
+              </View>
+            </View>
+          </View>
+        ) : null
         return (
           <ClaimCard
             key={claim.id}
@@ -150,6 +175,7 @@ export default function ApprovalsScreen() {
                       />
                     ))}
                   </View>
+                  {failure}
                   <View className="mt-1 flex-row gap-3">
                     <View className="flex-1">
                       <Button label="Cancel" variant="secondary" small onPress={() => setRejectingId(null)} />
@@ -173,10 +199,10 @@ export default function ApprovalsScreen() {
                 </View>
               ) : (
                 <View>
-                  <View className="flex-row gap-3">
-                    <View className="flex-1">
+                  <View className={narrow ? 'gap-2' : 'flex-row gap-3'}>
+                    <View style={narrow ? undefined : { flex: 2 }}>
                       <Button
-                        label={mine ? 'You approved' : live ? 'Approve and sign' : 'Approve'}
+                        label={mine ? 'You approved' : live && !narrow ? 'Approve and sign' : 'Approve'}
                         loading={thisBusy && decision.variables?.action === 'approve'}
                         disabled={!canApprove || decision.isPending}
                         onPress={() =>
@@ -184,7 +210,7 @@ export default function ApprovalsScreen() {
                         }
                       />
                     </View>
-                    <View className="flex-1">
+                    <View style={narrow ? undefined : { flex: 1 }}>
                       <Button
                         label="Reject"
                         variant="secondary"
@@ -193,6 +219,7 @@ export default function ApprovalsScreen() {
                       />
                     </View>
                   </View>
+                  {failure}
                   {own ? <Muted>This is your own claim: another approver has to decide.</Muted> : null}
                   {paused ? <Muted>Club is paused: payouts are blocked until it is resumed.</Muted> : null}
                   <Text className="mt-2 text-xs text-gray-500 dark:text-gray-400">

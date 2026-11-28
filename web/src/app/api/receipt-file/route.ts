@@ -4,7 +4,7 @@ import { getStore } from "@/server/store";
 
 export const runtime = "nodejs";
 
-/** Mock-mode only: serves a receipt from the in-memory store behind an HMAC-signed, expiring link. */
+/** Serves a receipt from the active store (memory, or the private Supabase bucket) behind an HMAC-signed, expiring link. */
 export const GET = route(async (req: Request) => {
   const u = new URL(req.url);
   const p = u.searchParams.get("path") ?? "";

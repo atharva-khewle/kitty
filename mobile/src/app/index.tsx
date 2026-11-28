@@ -16,14 +16,15 @@ import { describeKittyError, isProgramConfigured } from '../kitty/program'
 //   connect()  opens the installed wallet (Seed Vault / Phantom / Solflare / the MWA fake wallet); the user
 //              authorizes Kitty for the chosen cluster and we get the wallet address back.
 //   signIn()   one signMessages request ("Sign in to Kitty", no funds move) that the API accepts as a
-//              1 h session. Declining it is fine: the app asks again the first time it needs it.
+//              1 h session (kept in the secure store, so a cold start with the same wallet skips it).
+//              Declining it is fine: the app asks again the first time it needs it.
 export default function ConnectScreen() {
   const router = useRouter()
   const { account, connect } = useMobileWallet()
   const { clubRef } = useClub()
   const { chain, endpoint } = useNetwork()
   const { config, chainLive, error: configError } = useKittyConfig()
-  const { sessionToken, signIn } = useSession()
+  const { ready, sessionToken, signIn } = useSession()
   const connectMutation = useMutation({ mutationFn: () => connect() })
   const signInMutation = useMutation({ mutationFn: signIn })
   const [settledFor, setSettledFor] = useState<string | null>(null)
@@ -37,12 +38,32 @@ export default function ConnectScreen() {
       triedSignIn.current = null
       return
     }
-    // Already signed in (e.g. coming back here after joining a club): do not ask again.
+    // Wait until the stored session (secure store) has been read: a still-valid one means no new signature.
+    if (!ready) return
+    // Already signed in (stored session, or coming back here after joining a club): do not ask again.
     if (triedSignIn.current === wallet || sessionToken) return
     triedSignIn.current = wallet
-    signInMutation.mutate(undefined, { onSettled: () => setSettledFor(wallet) })
+    // The authorize screen is still closing: a second wallet session opened in the same instant gets cancelled
+    // by Android ("Scenario closed while connecting"). Give it a moment, and try once more if that still happens.
+    let cancelled = false
+    const timer = setTimeout(async () => {
+      for (let attempt = 0; attempt < 2 && !cancelled; attempt++) {
+        try {
+          await signInMutation.mutateAsync()
+          break
+        } catch (e) {
+          if (!/scenario closed|association|websocket|econnrefused/i.test(describeKittyError(e)) || attempt === 1) break
+          await new Promise((resolve) => setTimeout(resolve, 1200))
+        }
+      }
+      if (!cancelled) setSettledFor(wallet)
+    }, 900)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wallet])
+  }, [wallet, ready])
 
   // Wallet connected + sign-in answered + club known -> go in.
   useEffect(() => {
@@ -51,7 +72,7 @@ export default function ConnectScreen() {
     }
   }, [wallet, signInSettled, sessionToken, clubRef, router])
 
-  const busy = connectMutation.isPending || signInMutation.isPending
+  const busy = connectMutation.isPending || signInMutation.isPending || (!!wallet && !ready)
   const apiCluster = config?.cluster
   const phoneCluster = chain.replace('solana:', '')
   const clusterMismatch = !!apiCluster && apiCluster !== phoneCluster

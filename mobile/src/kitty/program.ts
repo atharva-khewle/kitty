@@ -331,7 +331,26 @@ const KITTY_ERRORS = [
   'You cannot approve a claim filed for yourself',
 ]
 
-/** Turn a thrown error (kit SolanaError, wallet error, RPC error) into one readable sentence. */
+/** Best-effort text of anything that can be thrown: Error, native module error ({ code, message }), string, object. */
+function textOf(e: unknown): string {
+  if (typeof e === 'string') return e.trim()
+  if (e && typeof e === 'object') {
+    const o = e as { message?: unknown; code?: unknown; name?: unknown }
+    if (typeof o.message === 'string' && o.message.trim()) return o.message.trim()
+    // Native MWA failures (e.g. java.util.concurrent.CancellationException) can arrive with an empty message.
+    const bits = [o.name, o.code].filter((x): x is string | number => typeof x === 'string' || typeof x === 'number')
+    const label = bits.filter((b) => b !== 'Error' && String(b).length > 0).join(' ')
+    if (label) return label
+    const str = String(e)
+    if (str && str !== '[object Object]' && str !== 'Error') return str
+  }
+  return ''
+}
+
+/**
+ * Turn a thrown error (kit SolanaError, wallet / MWA error, RPC error) into one readable sentence.
+ * Never returns an empty string: callers show it directly and an empty error used to look like "nothing happened".
+ */
 export function describeKittyError(error: unknown): string {
   const seen: unknown[] = []
   let cur: unknown = error
@@ -342,16 +361,24 @@ export function describeKittyError(error: unknown): string {
   for (const e of seen) {
     const ctx = (e as { context?: { code?: unknown } }).context
     const code = typeof ctx?.code === 'number' ? ctx.code : undefined
-    const msg = e instanceof Error ? e.message : String(e)
+    const msg = textOf(e)
     const m = /custom program error[: #]*(0x[0-9a-f]+|[0-9]+)/i.exec(msg)
     const parsed = code ?? (m ? (m[1].startsWith('0x') ? parseInt(m[1], 16) : parseInt(m[1], 10)) : undefined)
     if (parsed !== undefined && parsed >= 6000 && parsed - 6000 < KITTY_ERRORS.length) {
       return KITTY_ERRORS[parsed - 6000]
     }
   }
-  const first = error instanceof Error ? error.message : typeof error === 'string' ? error : 'Unknown error'
-  if (/cancel|declin|reject/i.test(first)) return 'Request was declined in the wallet'
-  return first
+  const all = seen.map(textOf).filter(Boolean)
+  const first = all[0] ?? ''
+  const joined = all.join(' | ')
+  // java.util.concurrent.CancellationException = the wallet gave up, e.g. it could not reach the cluster to send.
+  if (/cancellation/i.test(joined)) {
+    return 'The wallet cancelled the request: it could not send the transaction. Check that it is on the same network, then try again.'
+  }
+  if (/cancel|declin|reject/i.test(joined)) return 'Request was declined in the wallet'
+  // MWA errors arrive as "<code>/<message>" (e.g. "-4/transactions not submitted"): the code means nothing to a user.
+  if (first) return first.replace(/^-?\d+\//, '')
+  return 'The wallet request failed without a message. Check that the wallet is open and on the same network, then try again.'
 }
 
 // ---------------------------------------------------------------------------------------------

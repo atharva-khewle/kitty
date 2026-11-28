@@ -11,8 +11,9 @@ import { useClubRole } from '../../features/club/use-club-query'
 import { useSession } from '../../features/session/session-provider'
 import { requestUploadUrl, submitClaim, uploadReceipt, type SubmitClaimResult } from '../../kitty/api'
 import { formatUsdc, parseUsdc } from '../../kitty/format'
+import { describeKittyError } from '../../kitty/program'
 
-type Photo = { uri: string; mime: string }
+type Photo = { uri: string; mime: string; name?: string }
 type Phase = 'idle' | 'working' | 'done'
 type StepRow = { id: string; label: string; status: 'running' | 'done' | 'failed'; detail?: string }
 
@@ -27,6 +28,12 @@ const STEP_LABELS: Record<string, string> = {
   hash: 'Sealing the verdict',
   chain: 'Recording on-chain',
   'chain (simulated)': 'Recording (simulated, no chain)',
+}
+
+/** The file name the AI pipeline sees (the picked file's own name when the picker knows it, like the web upload). */
+function safeFilename(name: string | undefined, fallback: string): string {
+  const clean = (name ?? '').replace(/[^A-Za-z0-9._ -]/g, '_').slice(-80)
+  return clean && /[A-Za-z0-9]/.test(clean) ? clean : fallback
 }
 
 export default function ClaimScreen() {
@@ -91,15 +98,23 @@ export default function ClaimScreen() {
       const pic = await cameraRef.current?.takePictureAsync({ quality: 0.6, exif: false })
       if (pic) setPhoto({ uri: pic.uri, mime: pic.format === 'png' ? 'image/png' : 'image/jpeg' })
     } catch (e) {
-      setError((e as Error).message)
+      setError(describeKittyError(e))
     }
   }
 
-  async function pickFromGallery() {
-    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7 })
+  /**
+   * Gallery = the Android photo picker (privacy-friendly, but it hides file names). Files = the system file browser
+   * (`legacy`): reaches receipts saved outside the photo library and keeps the real file name.
+   */
+  async function pickPhoto(legacy: boolean) {
+    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7, legacy })
     if (res.canceled || !res.assets[0]) return
     const a = res.assets[0]
-    setPhoto({ uri: a.uri, mime: a.mimeType?.startsWith('image/') ? a.mimeType : 'image/jpeg' })
+    setPhoto({
+      uri: a.uri,
+      mime: a.mimeType?.startsWith('image/') ? a.mimeType : 'image/jpeg',
+      name: legacy ? (a.fileName ?? undefined) : undefined,
+    })
   }
 
   async function submit() {
@@ -115,7 +130,7 @@ export default function ClaimScreen() {
       const auth = await getAuth()
       upsertStep('auth', 'Signed in with your wallet', 'done')
 
-      // 2. Receipt photo straight to private storage via a signed upload URL.
+      // 2. Receipt photo: PUT to the API, which stores it in the private bucket (the phone only needs the API host).
       upsertStep('upload', 'Uploading the receipt photo', 'running')
       const target = await requestUploadUrl(auth, { clubId: club.id, contentType: photo.mime })
       await uploadReceipt(target, photo.uri, photo.mime, supabase?.anonKey)
@@ -130,7 +145,7 @@ export default function ClaimScreen() {
           categoryId: effectiveCategory,
           note: note.trim(),
           filePath: target.path,
-          filename: `receipt.${ext}`,
+          filename: safeFilename(photo.name, `receipt.${ext}`),
           mimeType: photo.mime,
         },
         {
@@ -141,9 +156,9 @@ export default function ClaimScreen() {
       setPhase('done')
       void clubQuery.refetch()
     } catch (e) {
-      const msg = (e as Error).message
+      // The photo, category, amount and note stay as they are, so "Try again" is one tap.
       setSteps((prev) => prev.map((s) => (s.status === 'running' ? { ...s, status: 'failed' } : s)))
-      setError(/cancel|declin|reject/i.test(msg) ? 'Request was declined in the wallet' : msg)
+      setError(describeKittyError(e))
       setPhase('idle')
     }
   }
@@ -280,18 +295,23 @@ export default function ClaimScreen() {
           ) : null}
 
           {!photo ? (
-            <View className="mt-3 flex-row gap-3">
-              <View className="flex-1">
-                <Button
-                  label="Snap receipt"
-                  disabled={!permission?.granted || !cameraReady}
-                  onPress={() => void snap()}
-                />
+            <>
+              <View className="mt-3 flex-row gap-3">
+                <View className="flex-1">
+                  <Button
+                    label="Snap receipt"
+                    disabled={!permission?.granted || !cameraReady}
+                    onPress={() => void snap()}
+                  />
+                </View>
+                <View className="flex-1">
+                  <Button label="Gallery" variant="secondary" onPress={() => void pickPhoto(false)} />
+                </View>
               </View>
-              <View className="flex-1">
-                <Button label="Gallery" variant="secondary" onPress={() => void pickFromGallery()} />
+              <View className="mt-1">
+                <Button label="Browse files instead" variant="ghost" small onPress={() => void pickPhoto(true)} />
               </View>
-            </View>
+            </>
           ) : null}
 
           {/* 2. Details */}
@@ -346,8 +366,33 @@ export default function ClaimScreen() {
               ))}
             </Card>
           ) : null}
-          <ErrorText>{error}</ErrorText>
-          <Button label="Submit claim" loading={busy} disabled={!canSubmit} onPress={() => void submit()} />
+          {error && !busy && steps.length > 0 ? (
+            <Card tone="bad">
+              <Text className="text-base font-bold text-red-700 dark:text-red-300">The claim was not filed</Text>
+              <ErrorText>{error}</ErrorText>
+              <Muted>Your photo and details are kept. Nothing was charged.</Muted>
+              <View className="mt-3 flex-row gap-3">
+                <View style={{ flex: 2 }}>
+                  <Button label="Try again" disabled={!canSubmit} onPress={() => void submit()} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Button
+                    label="Dismiss"
+                    variant="secondary"
+                    onPress={() => {
+                      setError(null)
+                      setSteps([])
+                    }}
+                  />
+                </View>
+              </View>
+            </Card>
+          ) : (
+            <>
+              <ErrorText>{error}</ErrorText>
+              <Button label="Submit claim" loading={busy} disabled={!canSubmit} onPress={() => void submit()} />
+            </>
+          )}
           <View className="mt-2">
             <Muted>
               Your wallet signs a short message to prove it is you (once per hour). No funds move and nothing is

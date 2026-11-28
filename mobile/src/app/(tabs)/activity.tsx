@@ -50,7 +50,8 @@ export default function ActivityScreen() {
           tone={realtime === 'live' ? 'green' : 'gray'}
           label={realtime === 'live' ? 'Live (Supabase realtime)' : `Updating every ${POLL_INTERVAL_MS / 1000} s`}
         />
-        {supabase && realtime !== 'live' ? <Muted>realtime connecting...</Muted> : null}
+        {supabase && realtime === 'connecting' ? <Muted>realtime connecting...</Muted> : null}
+        {supabase && realtime === 'off' ? <Muted>realtime not reachable, polling only</Muted> : null}
       </View>
 
       <SectionLabel>Feed</SectionLabel>

@@ -543,6 +543,31 @@ async function main() {
       return `${paid.length} paid claims with tx links, ${dw.json!.wallets.length} dev wallets`;
     });
 
+    // ── (m) phone upload path: bytes go through the API, links are single-purpose and write-once ─
+    await check("m", "phone path (via=api): upload through the API to private storage; read/write links not interchangeable; write-once", async () => {
+      const put = (url: string, body: Uint8Array, type = "image/jpeg") =>
+        fetch(`${BASE}${url}`, { method: "PUT", headers: { "content-type": type }, body: body as BodyInit });
+      const t = await http("POST", "/api/upload-url", "member1", { clubId: dbId, contentType: "image/jpeg", via: "api" });
+      assert(t.status === 200 && t.json?.mode === "api", `upload-url via=api -> ${t.status} ${t.text.slice(0, 120)}`);
+      const { url, path: p } = t.json as { url: string; path: string };
+      const bytes = randomBytes(256);
+      eq((await put(url, bytes, "image/png")).status, 400, "PUT with a different content-type");
+      eq((await put(url, bytes)).status, 200, "first PUT");
+      eq((await put(url, bytes)).status, 200, "identical re-PUT (idempotent)");
+      eq((await put(url, randomBytes(256))).status, 409, "PUT of different bytes (write-once)");
+      eq((await fetch(`${BASE}${url.replace("/api/upload-url", "/api/receipt-file")}`)).status, 403, "upload link used to READ");
+      // A read link (what an approver's phone gets) can never be replayed to overwrite evidence.
+      const a = need<{ claimId: string }>("a");
+      const view = await http("GET", `/api/claims/${a.claimId}?via=api`, "member1");
+      const recUrl = (view.json as { receiptUrl?: string } | null)?.receiptUrl;
+      assert(view.status === 200 && recUrl?.startsWith("/api/receipt-file?"), `claim via=api receiptUrl: ${recUrl}`);
+      const got = await fetch(`${BASE}${recUrl}`);
+      eq(got.status, 200, "read link GET");
+      assert(Buffer.from(await got.arrayBuffer()).equals(Buffer.from(A.bytes)), "receipt bytes served through the API differ from the filed file");
+      eq((await put(recUrl.replace("/api/receipt-file", "/api/upload-url"), randomBytes(64))).status, 403, "read link used to WRITE");
+      return `stored ${p.split("/").pop()} via the API; read<->write swaps refused (403), overwrite refused (409)`;
+    });
+
     // ── (g) verdict hash == sha256(canonicalJson(stored verdict)) == on-chain verdict_hash ───────
     await check("g", `verdict_hash on chain == sha256(canonicalJson(stored verdict)) for each app claim (${verified.map((v) => v.label).join(",")})`, async () => {
       assert(verified.length >= 5, `only ${verified.length} claims to verify (earlier steps failed)`);

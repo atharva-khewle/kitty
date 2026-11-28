@@ -571,7 +571,7 @@ export function createMemoryStore(): Store {
     },
 
     async createUpload(path) {
-      return { mode: "memory", path, url: `/api/upload-url?${signedReceiptQuery(path, 600)}` };
+      return { mode: "memory", path, url: `/api/upload-url?${signedReceiptQuery(path, 600, "put")}` };
     },
     async putReceipt(path, bytes, mimeType) {
       (await ready()).files.set(path, { bytes, mimeType });

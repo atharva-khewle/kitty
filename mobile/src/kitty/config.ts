@@ -1,14 +1,20 @@
 // Runtime configuration. Expo inlines `process.env.EXPO_PUBLIC_*` at bundle time, and only for
 // direct property reads, so every variable is read explicitly here (no dynamic `process.env[x]`).
 //
-// Defaults assume an Android EMULATOR talking to services on the host machine
-// (10.0.2.2 is the emulator's alias for the host's localhost). On a physical phone either use
-// `adb reverse tcp:8899 tcp:8899` + `adb reverse tcp:3000 tcp:3000` and set the URLs to
-// http://localhost:..., or point them at the host's LAN IP.
+// Defaults are `localhost`, which works on an Android EMULATOR and on a USB phone alike once
+// `adb reverse` maps the phone's localhost ports to the PC (scripts/phone-setup.sh does it for
+// 3000, 8899 and 8900). For a phone on Wi-Fi, set the two URLs to the PC's LAN address or to a public host.
 
-export const SOLANA_RPC_URL: string = process.env.EXPO_PUBLIC_SOLANA_RPC_URL || 'http://10.0.2.2:8899'
+export const SOLANA_RPC_URL: string = process.env.EXPO_PUBLIC_SOLANA_RPC_URL || 'http://localhost:8899'
 
-export const API_URL: string = (process.env.EXPO_PUBLIC_API_URL || 'http://10.0.2.2:3000').replace(/\/+$/, '')
+export const API_URL: string = (process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3000').replace(/\/+$/, '')
+
+/**
+ * How the app introduces itself to the wallet (MWA identity). `uri` is the Kitty web app (the API host),
+ * `icon` a path relative to it (web/src/app/favicon.ico is served at /favicon.ico).
+ */
+export const APP_URI: string = (process.env.EXPO_PUBLIC_APP_URI || API_URL).replace(/\/+$/, '')
+export const APP_ICON = 'favicon.ico'
 
 /** Optional override. Normally learnt from GET {API}/api/config (programId). */
 export const KITTY_PROGRAM_ID: string | undefined = process.env.EXPO_PUBLIC_KITTY_PROGRAM_ID || undefined

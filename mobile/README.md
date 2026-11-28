@@ -48,47 +48,71 @@ npm run android      # expo run:android: prebuild + Gradle + install the dev bui
 npm run dev          # Metro only (dev client already installed): expo start --dev-client
 ```
 
-Local APK without any cloud service (not run in this session, see "Not verified"):
+Local APK without any cloud service (no EAS, nothing leaves the machine), from the repo root:
 
 ```bash
-npx expo prebuild -p android          # generates android/ (git-ignored)
-cd android && ./gradlew assembleRelease   # app/build/outputs/apk/release/app-release.apk (debug-signed, fine for sideloading)
+bash scripts/build-apk.sh                 # dist/kitty-arm64-v8a.apk (real phones, judges)
+ABIS=x86_64 bash scripts/build-apk.sh     # dist/kitty-x86_64.apk (Android emulator)
+adb install -r -g dist/kitty-arm64-v8a.apk
 ```
+
+(It runs `expo prebuild` once, then `gradlew assembleRelease` with a capped worker count; the APK is debug-signed, fine for
+sideloading. See the script header for the Windows short-path trick.)
+
+### Pointing the phone at the PC (`adb reverse`)
+
+The app talks to `http://localhost:3000` (API) and `http://localhost:8899` (RPC) by default. `adb reverse` makes
+"localhost" on the phone mean "this PC", for the emulator and for a USB phone alike:
+
+```bash
+scripts/phone-setup.sh              # adb reverse tcp:3000, 8899, 8900 and prints the next steps
+scripts/phone-setup.sh --supabase   # also 54321: only for live Activity updates (otherwise it polls every 5 s)
+```
+
+The phone needs **only the API host** for uploads and receipts: the photo is `PUT` to `/api/upload-url` (the API writes it
+to the private Supabase bucket with the service role) and receipt links come from `/api/receipt-file`. 8899 and 8900 are
+needed by the app (RPC + websocket) **and by the wallet**, which submits the transactions itself (the Solana Mobile fake
+wallet does it from the phone's `localhost`). Re-run the script after replugging the phone or restarting adb.
 
 ### Environment variables (all optional, read at bundle time)
 
-| Variable                                                    | Default                | Meaning                                                                         |
-| ----------------------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------- |
-| `EXPO_PUBLIC_API_URL`                                       | `http://10.0.2.2:3000` | The web app (Next.js). `10.0.2.2` is the Android emulator's alias for the host. |
-| `EXPO_PUBLIC_SOLANA_RPC_URL`                                | `http://10.0.2.2:8899` | Cluster RPC. A URL containing `devnet` selects Devnet, anything else Localnet.  |
-| `EXPO_PUBLIC_KITTY_PROGRAM_ID`                              | from `GET /api/config` | Override the program id. Normally not needed: the web app advertises it.        |
-| `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY` | from `GET /api/config` | Override the realtime credentials. Without any, the app polls every 5 s.        |
-| `EXPO_PUBLIC_AUTH_MODE`                                     | `session`              | `request` makes the wallet sign every API request (see below).                  |
-| `EXPO_PUBLIC_SEEKER_RPC_URL`                                | public mainnet RPC     | Mainnet RPC used for the Seeker Genesis Token check.                            |
+| Variable                                                    | Default                 | Meaning                                                                                         |
+| ----------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------- |
+| `EXPO_PUBLIC_API_URL`                                       | `http://localhost:3000` | The web app (Next.js). For a phone on Wi-Fi use the PC's LAN address or a public host.          |
+| `EXPO_PUBLIC_SOLANA_RPC_URL`                                | `http://localhost:8899` | Cluster RPC. A URL containing `devnet` selects Devnet, anything else Localnet (ws = port 8900). |
+| `EXPO_PUBLIC_APP_URI`                                       | the API URL             | `identity.uri` shown by the wallet; the icon is `favicon.ico` relative to it.                   |
+| `EXPO_PUBLIC_KITTY_PROGRAM_ID`                              | from `GET /api/config`  | Override the program id. Normally not needed: the web app advertises it.                        |
+| `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY` | from `GET /api/config`  | Override the realtime credentials. Without any (or unreachable), the app polls every 5 s.       |
+| `EXPO_PUBLIC_AUTH_MODE`                                     | `session`               | `request` makes the wallet sign every API request (see below).                                  |
+| `EXPO_PUBLIC_SEEKER_RPC_URL`                                | public mainnet RPC      | Mainnet RPC used for the Seeker Genesis Token check.                                            |
 
-Physical phone on USB with a validator on the PC: `adb reverse tcp:8899 tcp:8899 && adb reverse tcp:3000 tcp:3000`, then
-`EXPO_PUBLIC_API_URL=http://localhost:3000 EXPO_PUBLIC_SOLANA_RPC_URL=http://localhost:8899 npm run dev`.
 Release builds allow cleartext HTTP (`expo-build-properties`, `usesCleartextTraffic`) so local `http://` backends work;
-use HTTPS for anything public.
+use HTTPS for anything public. Development build instead of an APK: `npm run android` / `npm run dev` with the same
+variables.
 
 ## The MWA flow
 
 1. **Connect**: `useMobileWallet().connect()` opens the wallet; the user authorizes Kitty for the selected cluster
    (`solana:localnet` or `solana:devnet`). We get the wallet address.
 2. **Sign in** (one `signMessages` request, no funds move): the wallet signs the fixed text
-   `Sign in to Kitty ... Valid until ...`. The API verifies it and the app keeps the result as a session (about 1 h,
-   memory only) sent as `x-kitty-session`. This also unlocks the private claim fields (member, note, receipt) for
-   members and approvers. If declined, the app asks again the first time it needs it.
+   `Sign in to Kitty ... Valid until ...`. The API verifies it and the app keeps the result as a session (about 1 h)
+   sent as `x-kitty-session`. The session is stored in `expo-secure-store` (Android Keystore) for that wallet and
+   reused after a cold start until it expires, so the wallet is not asked to sign again. This also unlocks the private
+   claim fields (member, note, receipt) for members and approvers. If declined, the app asks again the first time it
+   needs it. The app presents itself to the wallet as `{ name: 'Kitty', uri: <API url>, icon: 'favicon.ico' }`.
    `EXPO_PUBLIC_AUTH_MODE=request` switches writes to the stricter scheme: every request is signed with
    `x-kitty-wallet / x-kitty-ts / x-kitty-sig` = ed25519 over `kitty:${ts}:${sha256hex(body)}`.
-3. **File a claim**: `POST /api/upload-url` -> PUT the photo to the signed URL -> `POST /api/claims` (NDJSON stream of
-   the AI pipeline steps, ending with the verdict). The server relays `submit_claim` + `agent_attest` (the member
-   needs no SOL). No wallet prompt after sign-in.
+3. **File a claim**: `POST /api/upload-url` with `via: "api"` -> `PUT` the photo to the returned API URL (the server
+   streams it into the private bucket) -> `POST /api/claims` (NDJSON stream of the AI pipeline steps, ending with the
+   verdict). The server relays `submit_claim` + `agent_attest` (the member needs no SOL). No wallet prompt after
+   sign-in. If a step fails the form keeps its photo and values and shows the error with a **Try again** button.
 4. **Approve / reject**: `buildApproveClaimInstruction` (in `src/kitty/program.ts`) reads the on-chain Club and Claim
    accounts, derives the budget PDA and the payee ATA (payee comes from the Claim, fixed at submission), then
    `signAndSendTransactionMessageWithSigners` hands the transaction to the wallet. The wallet signs **and submits**;
    the app waits until it is foregrounded again, confirms the signature, then `POST /api/claims/[id]/decision` with the
    tx signature so the dashboard syncs. When enough approvers have signed, the same transaction pays out of the vault.
+   A wallet failure (declined, or `CancellationException` when the wallet cannot submit) shows a readable message on the
+   claim with **Try again** / **Dismiss**.
 
 ## Real vs simulated
 
@@ -123,18 +147,31 @@ npm run kitty:idl     # copies ../idl/kitty.json -> anchor/target/idl/kitty.json
 (`getApproveClaimInstructionAsync`, `fetchMaybeClub`, ...) is optional; the `TODO(codama)` markers show where.
 `anchor/programs/hello_world` is template residue and unused: the real program lives in the repo root `programs/kitty`.
 
-## Verification done here (no device, no Gradle)
+## Verification
 
-- `npx tsc --noEmit`: passes. `npx expo lint`: clean. `npx prettier --check .`: clean.
-- `npm test` (vitest, 14 tests): wallet auth formats (session token and per-request signature verified with ed25519),
-  Club / Claim decoding, `approve_claim` / `reject_claim` accounts and data, error mapping, API normalisation.
-- `npx expo export --platform android`: bundles to a Hermes bytecode bundle (JS only, no APK).
-- `npx expo prebuild -p android --no-install`: succeeds; the manifest has CAMERA, POST_NOTIFICATIONS, cleartext
-  traffic and the `kitty://` scheme. The generated `android/` was deleted again.
+Static: `npx tsc --noEmit`, `npx expo lint` and `npx prettier --check .` are clean; `npm test` (vitest, 19 tests) covers the
+wallet auth formats (session token and per-request signature verified with ed25519), Club / Claim decoding,
+`approve_claim` / `reject_claim` accounts and data, error mapping (including empty native MWA errors), session persistence
+rules and API normalisation.
+
+On a device (Android 15 x86_64 emulator, 1080x2400, Solana Mobile fake wallet, local validator + Next.js API + local
+Supabase, `adb reverse` for 3000 / 8899 / 8900 only, **not** 54321): cold start with a stored session (no wallet prompt),
+receipt upload through the API, AI verdict, automatic payout with the tx link, a failed submit with the retry card, the
+Approvals tab with the receipt photo (served by the API), `approve_claim` signed and sent through MWA (including a wallet
+error with Try again, then success and payout) and the Activity feed. The layout was also checked at 720x1600 (360 dp).
+
+Things to know when testing against the **mock** agent (`GET /api/config` says `agent: mock`):
+
+- The mock extractor never reads the image: it picks a canned receipt from the **file name** (`snack-box`, `cab-ride`,
+  `cafe`, ...) and falls back to the cafe bill. The Android photo picker (**Gallery**) hides real file names (it reports
+  `1000000020.jpg`), so every Gallery photo reads as the cafe bill (INR 441, about 4.98 USD) and only the first such claim
+  passes the duplicate check; later ones are flagged `duplicate fingerprint`. **Browse files instead** uses the system file
+  browser (Photo picker menu, "Browse...", Images, Pictures), keeps the real name and so also gives the matching canned
+  receipt: filing `snack-box*.jpg` for 6.80 USDC is approved and auto-paid.
+- With a real extractor (API keys on the web app) none of this applies; the picked photo is read for real.
 
 ## Not verified
 
-Everything that needs a device: the MWA prompts, camera capture, upload of a real photo, notification display, the
-visual layout (Uniwind classes were not rendered), the Gradle build, and the end-to-end flow against the running
-backend. The cleartext HTTP, wallet-intent visibility and R8 points in `docs/research/03-solana-mobile.md` section 4
-apply to the first APK.
+Physical phone hardware (camera capture on a real sensor, Seed Vault / Phantom / Solflare prompts, remote push), the
+arm64 build on real arm64 hardware (it was built, not run), and notification display on Android 13+. The R8 and
+wallet-intent visibility points in `docs/research/03-solana-mobile.md` section 4 apply to the first run on a real phone.

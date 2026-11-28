@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { recordDecision } from '../../kitty/api'
-import { isProgramConfigured, useKittyProgram } from '../../kitty/program'
+import { describeKittyError, isProgramConfigured, useKittyProgram } from '../../kitty/program'
 import type { ClaimView } from '../../kitty/types'
 import { useKittyConfig } from '../config/config-provider'
 import { useSession } from '../session/session-provider'
@@ -41,23 +41,30 @@ export function useDecision() {
 
   return useMutation({
     mutationFn: async ({ claim, clubOnchainId, action, reasonCode }: DecisionInput): Promise<DecisionResult> => {
-      const live = isLiveClaim(chainLive, claim, clubOnchainId)
-      const auth = await getAuth()
-      let txSig: string | null = null
-      if (live) {
-        const ids = { clubId: clubOnchainId as bigint, claimId: claim.onchainClaimId as bigint }
-        txSig =
-          action === 'approve' ? await approveClaim(ids) : await rejectClaim({ ...ids, reasonCode: reasonCode ?? 0 })
-      }
-      let synced = true
       try {
-        await recordDecision(auth, claim.id, action, txSig)
+        const live = isLiveClaim(chainLive, claim, clubOnchainId)
+        const auth = await getAuth()
+        let txSig: string | null = null
+        if (live) {
+          const ids = { clubId: clubOnchainId as bigint, claimId: claim.onchainClaimId as bigint }
+          txSig =
+            action === 'approve' ? await approveClaim(ids) : await rejectClaim({ ...ids, reasonCode: reasonCode ?? 0 })
+        }
+        let synced = true
+        try {
+          await recordDecision(auth, claim.id, action, txSig)
+        } catch (e) {
+          // On-chain truth already moved; only the dashboard sync failed.
+          if (!live) throw e
+          synced = false
+        }
+        return { txSig, synced, live }
       } catch (e) {
-        // On-chain truth already moved; only the dashboard sync failed.
-        if (!live) throw e
-        synced = false
+        // MWA / native errors can be non-Error values or have an empty message (e.g. CancellationException).
+        // Always surface something readable so the screen can show it with a retry.
+        console.warn('[kitty] decision failed', e)
+        throw new Error(describeKittyError(e))
       }
-      return { txSig, synced, live }
     },
     onSettled: async () => {
       await Promise.all([refresh(), queryClient.invalidateQueries({ queryKey: ['club'] })])
