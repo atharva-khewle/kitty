@@ -52,9 +52,12 @@ Run on one Windows PC on 28 Nov 2026. Nothing here ran on devnet or mainnet.
 |---|---|---|
 | Program (Anchor 1.2.2, LiteSVM) | **38 of 38 pass**: 5 unit tests (`state.rs`), 19 invariant tests (`tests/invariants.rs`), 14 lifecycle tests (`tests/lifecycle.rs`, including `token_2022_end_to_end`) | `KITTY_DOCKER_CPUS=4 KITTY_DOCKER_MEM=6g bash docker/run.sh "cargo test -p kitty -- --test-threads=4"` |
 | Agent package (`agent/`) | **318 tests pass** | `cd agent && npm test` |
-| Mobile (`mobile/`) | `tsc` clean, **19 tests pass** | `cd mobile && npm test` |
+| Mobile (`mobile/`) | `tsc`, lint and prettier clean, **73 tests pass** (claim queue, deep links, API client) | `cd mobile && npm test` |
 | Web (`web/`) | `tsc`, lint and `npm run build` pass | `cd web && npm run typecheck && npm run lint && npm run build` |
 | End to end on the real local validator and local Supabase, through the real app API | **17 of 17 pass** | `cd web && npm run e2e:local` (validator, Supabase and the app must be running) |
+| Approval blinks, played by a wallet-side script on its own club | **12 of 12 pass** | `cd web && npm run actions:local` |
+| Sponsor deposits on its own club (memo on chain, attribution, forged tags rejected) | **12 of 12 pass**; attribution rule **20 unit tests pass** | `cd web && npm run sponsors:local` and `npm run test:sponsors` |
+| Everything above in one go, one suite at a time | summary table, logs in `.cache/check-all/` | `bash scripts/check-all.sh` (`--quick` skips the program and e2e) |
 
 The end-to-end run uses the mock receipt reader, so the receipt fields come from the file name, not from the image. See [Live vs simulated](#live-vs-simulated).
 
@@ -85,7 +88,11 @@ The end-to-end run uses the mock receipt reader, so the receipt fields come from
 Quick path. Everything stays on this machine. Needs Docker Desktop, Git Bash and Node. Step by step, with what each command does: [web/README.md](web/README.md#run-it-locally) and [mobile/README.md](mobile/README.md).
 
 ```bash
-# Chain: Agave test validator in Docker with the program preloaded. Fresh ledger each time.
+# One command for the stack: Docker check, validator (left alone if already healthy), local Supabase,
+# env check and seed when needed. Stop it again with scripts/dev-down.sh.
+bash scripts/dev-up.sh
+
+# Or step by step. Chain: Agave test validator in Docker with the program preloaded. Fresh ledger each time.
 # Needs target/deploy/kitty.so. If it is missing, build it first: bash docker/run.sh "anchor build"
 bash scripts/localnet.sh up
 
@@ -104,13 +111,14 @@ npm run demo:reset
 For the phone or emulator:
 
 ```bash
+bash scripts/setup-android.sh --check          # JDK 17 + Android SDK in .cache/android? (installs with --accept-licenses)
 bash scripts/build-apk.sh                      # dist/kitty-arm64-v8a.apk. ABIS=x86_64 for the emulator.
 bash scripts/phone-setup.sh                    # adb reverse 3000 (API), 8899 and 8900 (RPC)
-cd web && npm run demo:phone -- <PHONE_WALLET_PUBKEY>   # phone wallet becomes an approver and a member
+cd web && npm run demo:phone -- hfkT..9E9v     # phone wallet (short form from the app's Activity tab) becomes an approver and a member
 cd web && npm run demo:approve -- <claimId> [approver1|approver2] [--reject]   # laptop half of a 2-of-2 approval
 ```
 
-- `demo:reset` restarts the validator, resets the local database, runs the seed and then builds the demo club (about 2 minutes, it wipes local chain and database state). The demo club is **Dev3pack Build Station — Demo**: 1,500 USDC (test mint) deposited, three INR/GST receipts auto-paid (cafe 4.90, printing 10.50, cab 15.00 USDC), a 120 USDC venue claim waiting for 2-of-2 approvals, a bar bill flagged `BLOCKED_KEYWORD` (beer), an AI-forged dinner receipt flagged `AI_GENERATED_IMAGE` (risk 92), a duplicate of the cafe receipt rejected, and an event page with mock numbers (42 attendees) for cost per attendee. The invite code and ids change on every reset.
+- `demo:reset` restarts the validator, resets the local database, runs the seed and then builds the demo club (about 2 minutes, it wipes local chain and database state). The demo club is **Dev3pack Build Station — Demo**: 1,500 USDC (test mint) deposited by two fictional sponsors, Campus Tech Fund (1,000, any category) and Alumni Circle (500, earmarked to Food), each deposit tagged with an on-chain memo, three INR/GST receipts auto-paid (cafe 4.90, printing 10.50, cab 15.00 USDC), a 120 USDC venue claim waiting for 2-of-2 approvals, a bar bill flagged `BLOCKED_KEYWORD` (beer), an AI-forged dinner receipt flagged `AI_GENERATED_IMAGE` (risk 92), a duplicate of the cafe receipt rejected, and an event page with mock numbers (42 attendees) for cost per attendee. The invite code and ids change on every reset.
 - `scripts/phone-setup.sh --supabase` also reverses 54321 for live Activity updates. This is optional: Activity polls every 5 seconds without it.
 - No AI API keys are needed (the local Supabase keys come from `npx supabase status`). Without `ANTHROPIC_API_KEY` the receipt reader is a labelled mock. Add `ANTHROPIC_API_KEY` and `FIRECRAWL_API_KEY` to `web/.env.local` for live reading `[TBD: live run once the key is added]`.
 
@@ -274,7 +282,9 @@ The suite is LiteSVM. `programs/kitty/tests/invariants.rs` holds 19 tests, and `
 | Agent trust score and burn-down | Agreement between the agent and human decisions, overrides, spend per day and projected budget exhaustion. Derived from claims and events, with no extra table. | `trustSummary` and `burnDown` in `web/src/server/club-view.ts`, `TrustCard` and `BurnDown` in `web/src/components/extras.tsx`, `web/src/app/c/[clubId]/page.tsx` | Built and shown on the dashboard. Trust counts only claims a person decided, so it is empty until people decide claims. |
 | AI-forged receipt shield | C2PA content credentials and camera EXIF raise the `AI_GENERATED_IMAGE`, `EDITING_SOFTWARE` and `NO_CAMERA_EXIF` reasons. A provenance badge shows on the claim and proof pages. | `agent/src/provenance.ts`, `ProvenanceBadge` in `web/src/components/extras.tsx` | Built. C2PA verified on a synthetic signed fixture. Flagged and not auto-paid in the end-to-end run, for both an unsigned marker and a validly signed manifest (checks e1, e2). Not tested on real AI-generated images. |
 | Proof-of-spend page | Public page per club. Recomputes each verdict hash in the browser and compares it with the chain. Simulated rows are labelled. | `web/src/app/c/[clubId]/proof/page.tsx`, `web/src/lib/canonical.ts` | Built. The end-to-end run checks that the on-chain `verdict_hash` equals the hash of the stored verdict for 6 claims (check g), which is what Verify computes. Verify needs the RPC to be reachable. `[TBD: web screenshots — landing, dashboard, proof page]` |
-| Grant CSV | Downloadable sponsor report for a club. | `web/src/app/api/clubs/[id]/report/route.ts` | Built. |
+| Grant CSV | Downloadable report for a club, with sponsor attribution columns and a per-sponsor section (`?section=sponsors`). | `web/src/app/api/clubs/[id]/report/route.ts` | Built. |
+| Approval blinks (Solana Actions) | Approve or reject a pending claim from any Actions-aware wallet. `GET/POST /api/actions/approve/:claimId` returns an unsigned transaction with exactly one `approve_claim` (or `reject_claim`), simulated first. `/done` checks the confirmed transaction on chain before recording it, once. `/actions.json` and the Actions CORS headers are served. The claim card shows the action URL, the `solana-action:` link and a QR code. | `web/src/server/approve-action.ts`, `web/src/server/actions.ts`, `web/src/app/api/actions/`, `web/src/app/actions.json/route.ts`, `ApprovalBlink` in `web/src/components/claim-card.tsx` | Built and tested locally by a script that plays the wallet and refuses to sign anything unexpected (12 of 12). Unfurling on X or Telegram needs a public HTTPS URL, so it is not shown in this local build. Not tried with a real wallet app. |
+| Sponsor-earmarked deposits | A deposit names its sponsor and can be earmarked to categories. The tag is an SPL Memo in the same transaction as the deposit. The server re-reads depositor, amount and memo from the chain and rejects mismatches. Paid claims are attributed to sponsors by a published rule: earmarked sponsors first, then general ones, pro-rata, in integer micro-USDC. The proof page lists each sponsor, and `/c/:id/sponsors/:slug` is a printable sponsor report. | `web/src/lib/sponsors.ts` (the rule), `web/src/lib/sponsor-memo.ts`, `web/src/server/deposit-verify.ts`, `web/src/server/sponsor-view.ts`, `web/src/components/sponsors.tsx`, `web/src/app/c/[clubId]/sponsors/[slug]/page.tsx`, `supabase/migrations/0003_deposit_once.sql` | Built. It is an accounting view: on chain the vault is one pool. Print layout checked on screen only. |
 
 ## Phone (Solana Mobile)
 
@@ -291,7 +301,7 @@ These are real screenshots from the Android 15 emulator (x86_64) with the offici
 </tr>
 </table>
 
-More screenshots in [docs/screenshots/](docs/screenshots/): the claim form (`phone-form.png`), the retry card after a failed submit (`phone-submit-failed-retry.png`), the approvals tab with AI reasons and a disabled approve button on the member's own claim (`phone-final-approvals.png`), the receipt photo in approvals (`phone-receipt-photo.png`) and the activity feed (`phone-activity.png`).
+More screenshots in [docs/screenshots/](docs/screenshots/): a claim queued while the API was unreachable (`phone-offline-queue.png`), a claim whose answer was lost (`phone-sent-not-confirmed.png`), a `kitty://approve/<id>` link opening the claim with a highlight (`phone-deeplink-approve.png`), the full wallet address copied (`phone-wallet-full-address.png`), a claim filed with the camera and auto-paid (`phone-camera-autopaid.png`), the claim form (`phone-form.png`), the retry card after a failed submit (`phone-submit-failed-retry.png`), the approvals tab with AI reasons and a disabled approve button on the member's own claim (`phone-final-approvals.png`), the receipt photo in approvals (`phone-receipt-photo.png`) and the activity feed (`phone-activity.png`).
 
 **Verified on the emulator**
 
@@ -300,11 +310,16 @@ More screenshots in [docs/screenshots/](docs/screenshots/): the claim form (`pho
 - The Approvals tab shows the AI reasons, the risk score and the receipt photo. "Approve and sign" sends `approve_claim` through MWA. With approver 1 signing from the laptop (`demo:approve`), the phone's signature released a 120 USDC payout, and the card changed to Paid with a payout link. An 18.00 USDC claim was paid the same way.
 - On the member's own claim, the approve button is disabled ("This is your own claim: another approver has to decide").
 - A failed submit shows a retry card (Try again, Dismiss) and keeps the form. A wallet error shows inline with Try again. The session persists across app restarts (`expo-secure-store`).
+- **Offline-safe sending.** With the API unreachable, a claim is kept on the phone (the photo is copied to app storage) and a banner says "1 claim waiting to send", with Send now and Discard. It was sent by itself once the connection came back, also after a force-stop and after an offline cold start. If the request went out but no answer came back, the claim is marked "Sent — not confirmed" and is never re-sent automatically; "Check Activity" found it on the server.
+- **Deep links.** `kitty://approve/<claimId>` and a tapped approver notification open Approvals scrolled to that claim with a highlight, from a running app and from a cold start. `kitty://join/<code>` opens the join screen.
+- Tapping the shortened wallet on Activity shows the full address and copies it.
+- "Snap receipt" with the emulator camera: capture, preview, form, AI result, auto-paid.
+- Android Back from the tabs leaves the app instead of stopping on the connect screen.
 - Layout was checked at 1080x2400 and 720x1600.
 
 **Not verified**
 
-- A physical phone. `dist/kitty-arm64-v8a.apk` (49,551,348 bytes, SHA-256 `905fa74012cb4a502c5b3490bb3a90a4b3f98817a5bef45d37a852f55cc71b95`) was built but never run on real hardware. `dist/kitty-x86_64.apk` (52,159,090 bytes, SHA-256 `09da0bfa9979ba34bd9e41c29c6635be412701cb372f88df14fd7f8f1d354f34`) is the one that ran on the emulator. Both were built on 28 Nov with the Kitty icon. `dist/` is git-ignored, so there is no download link yet `[TBD: APK link, pending founder go-ahead]`.
+- A physical phone. `dist/kitty-arm64-v8a.apk` (49,641,660 bytes, SHA-256 `2fdd4a7f79243f452abd00fa9e98fc49a7ff0fdab52216d4ae72329ea5b88ce6`) was built but never run on real hardware. `dist/kitty-x86_64.apk` (52,249,402 bytes, SHA-256 `67dfc8eb0fd00b528fbef6e2dad34c8d8aa649f4267f4c2b9a54f48aa8ba9d0f`) is the one that ran on the emulator. Both were built on 28 Nov from the same source, with the offline queue, deep links and the Back fix. `dist/` is git-ignored, so there is no download link yet `[TBD: APK link, pending founder go-ahead]`.
 - A real wallet app (Seed Vault, Phantom, Solflare). Only the fake wallet was used.
 - The Seeker Genesis Token badge. The code does a read-only mainnet check. It needs a real Seeker wallet and has not been verified.
 - Push notifications. FCM is not implemented. Alerts are local notifications.
@@ -320,14 +335,14 @@ Each track lists the product idea, the user flow and where to look in the code. 
 - **Product.** A club treasury on Solana. Members file receipts, an AI agent checks them, and the program enforces the limits and pays USDC.
 - **Flow.** Set up the club, file a claim, agent verdict and attestation, auto-pay or approval, public proof.
 - **Where.** `programs/kitty/src/lib.rs`, `web/src/server/claim-flow.ts`, `web/src/server/solana.ts` (`relayClaim`), `mobile/src/app/(tabs)/approvals.tsx`, `web/src/app/c/[clubId]/proof/page.tsx`.
-- **Status.** The core flow runs end to end on the local validator: 17 of 17 checks pass (see [Status and test results](#status-and-test-results)). It covers auto-pay in one transaction, a 2-of-2 approval payout, a blocked self-approval, a rejected duplicate, flagged AI-forged receipts and a paused club. Devnet program ID and live link: `[TBD: pending founder go-ahead]`.
+- **Status.** The core flow runs end to end on the local validator: 17 of 17 checks pass (see [Status and test results](#status-and-test-results)). It covers auto-pay in one transaction, a 2-of-2 approval payout, a blocked self-approval, a rejected duplicate, flagged AI-forged receipts and a paused club. Approvers can also act from any Solana wallet through an approval blink (Solana Actions), checked by `npm run actions:local` (12 of 12). Devnet program ID and live link: `[TBD: pending founder go-ahead]`.
 
 ### DeFi
 
 - **Product.** A USDC vault per club, with per-category budgets (cap and optional period), an auto-pay limit and M-of-N approvals. Payouts are PDA-signed transfers to fixed addresses.
 - **Flow.** The sponsor deposits. The agent auto-pays within the limit. Larger claims need M approvals. The payout goes to the member's fixed payout address.
 - **Where.** `programs/kitty/src/state.rs` (`Budget::roll`, `Budget::has_room`), `instructions/deposit.rs`, `instructions/set_budget.rs`, `instructions/agent_attest.rs` (auto-pay), `instructions/approve_claim.rs` (bitmap, epoch, threshold), `instructions/payout.rs` (`transfer_checked` signed by the Club PDA).
-- **Status.** Implemented and tested: 38 of 38 program tests pass (19 invariant, 14 lifecycle, 5 unit). On the local validator, a 2-of-2 approval released a 120 USDC payout and a small claim auto-paid. The USDC is a local **test mint** created by `cd web && npm run seed:local` (`web/scripts/seed-localnet.ts`). It is not real USDC. Devnet payout transaction `[TBD: pending founder go-ahead]`.
+- **Status.** Implemented and tested: 38 of 38 program tests pass (19 invariant, 14 lifecycle, 5 unit). On the local validator, a 2-of-2 approval released a 120 USDC payout and a small claim auto-paid. The USDC is a local **test mint** created by `cd web && npm run seed:local` (`web/scripts/seed-localnet.ts`). It is not real USDC. Sponsors can tag a deposit with an SPL Memo in the same transaction (name and category earmark); the server verifies it against the chain and the proof page shows what each sponsor's money paid for, by a published pro-rata rule (`npm run sponsors:local`, 12 of 12). Devnet payout transaction `[TBD: pending founder go-ahead]`.
 
 ### Agentic
 
@@ -355,7 +370,7 @@ Each track lists the product idea, the user flow and where to look in the code. 
 - **Product.** An Android app. Members file claims with the camera. Approvers get an alert and approve with one wallet signature.
 - **Flow.** Connect with MWA. Sign in with one message. Snap a receipt and see the verdict card. Approver alert. Approve, and MWA signs `approve_claim`. The app then reports the signature to the API.
 - **Where.** `mobile/src/app/index.tsx` (connect), `mobile/src/app/(tabs)/claim.tsx` (`expo-camera`), `mobile/src/app/(tabs)/approvals.tsx`, `mobile/src/features/approvals/use-decision.ts`, `mobile/src/kitty/program.ts` (instruction builders), `mobile/src/features/session/session-provider.tsx` (`signMessages`), `mobile/src/features/notifications/notifications.ts`, `mobile/src/features/seeker/use-seeker.tsx` (Seeker Genesis Token check on mainnet).
-- **Status.** Emulator-verified, not device-verified. `tsc` is clean and 19 tests pass. Two release APKs were built locally. The x86_64 one ran on an Android 15 emulator with the official Solana Mobile fake wallet: connect, sign-in, join a club, file a claim, auto-pay, and an approval signed through MWA that released a 120 USDC payout. Details and screenshots: [Phone (Solana Mobile)](#phone-solana-mobile). Not verified: a physical phone, the arm64 APK on real hardware, a real wallet app (Seed Vault, Phantom, Solflare), the camera on a real sensor, and the Seeker badge. APK download link `[TBD: pending founder go-ahead]`. Alerts are local notifications only. Push (FCM) is not implemented.
+- **Status.** Emulator-verified, not device-verified. `tsc`, lint and prettier are clean and 73 tests pass. Claims survive a lost connection (queued on the phone, sent later, never sent twice), and approver alerts and `kitty://approve/<id>` links open the right claim. Two release APKs were built locally. The x86_64 one ran on an Android 15 emulator with the official Solana Mobile fake wallet: connect, sign-in, join a club, file a claim, auto-pay, and an approval signed through MWA that released a 120 USDC payout. Details and screenshots: [Phone (Solana Mobile)](#phone-solana-mobile). Not verified: a physical phone, the arm64 APK on real hardware, a real wallet app (Seed Vault, Phantom, Solflare), the camera on a real sensor, and the Seeker badge. APK download link `[TBD: pending founder go-ahead]`. Alerts are local notifications only. Push (FCM) is not implemented.
 
 ### Supabase
 
@@ -404,7 +419,7 @@ The quick path is in [Run it locally](#run-it-locally). This section covers the 
 - Docker Desktop. `docker/run.sh` caps containers at 10 CPUs and 12 GB by default. Override with `KITTY_DOCKER_CPUS` and `KITTY_DOCKER_MEM`. The validator uses 4 CPUs and 4 GB.
 - Git Bash (the scripts are bash).
 - Node.js 20 or newer for the agent package (`agent/package.json` requires `>=20`). The web README says Node 24, and this PC runs Node 24.
-- For the Android build only: `scripts/build-apk.sh` expects a portable JDK 17 and an Android SDK (platform 37, build-tools 37.0.0, NDK 27.1.12297006) under `.cache/android`. No script downloads them yet `[TBD: write down the toolchain download steps]`. See [mobile/README.md](mobile/README.md).
+- For the Android build only: `scripts/build-apk.sh` expects a portable JDK 17 and an Android SDK (platform 37.0, build-tools 37.0.0, NDK 27.1.12297006, CMake 3.31.6) under `.cache/android`. `bash scripts/setup-android.sh --check` reports what is there, and `bash scripts/setup-android.sh --accept-licenses` installs what is missing from the official Adoptium and Google URLs (`--emulator` adds the emulator image and the `kitty35` AVD). Windows also needs `LongPathsEnabled=1`, which the script checks. The download path is written but was not re-run on this PC, because the toolchain was already installed. See [mobile/README.md](mobile/README.md).
 
 **1. Build the program** in the pinned Anchor 1.2.2 image. Output: `target/deploy/kitty.so`.
 
@@ -493,6 +508,8 @@ These come from [docs/IDEAS.md](docs/IDEAS.md) and the build notes.
 - Mirror each verdict as a Solana Attestation Service (SAS) record. The program ID is not verified yet, so this is parked.
 - Squads multisig as the admin key. Not tested.
 - Remote push notifications (FCM) for approvers.
+- Skip creating the payee's token account when an attest does not pay. Today `agent_attest` creates it with `init_if_needed`, so the agent pays that rent even for a flagged claim. Needs a program change and new clients.
+- Pay a vendor directly with a Solana Pay QR for pre-approved spend, while keeping the approval rules.
 - Confidential SPL tokens for private payouts.
 
 ## License

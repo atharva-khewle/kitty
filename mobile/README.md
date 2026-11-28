@@ -21,14 +21,14 @@ are kept; the counter demo was replaced by the Kitty screens.
 
 ## Screens
 
-| Route               | What it does                                                                                                                                                                                                                                                              |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/` Connect         | MWA `connect()` (authorize), then one sign-in signature. Shows the cluster (Devnet / Localnet switch from the template), API and RPC URLs, and whether the web app runs a live chain or a simulation.                                                                     |
-| `/club`             | Enter an invite code, a pasted `kitty://join/CODE` link, or a club id. Invite codes show the club's rules and let you **request to join** (the admin activates you).                                                                                                      |
-| `/join/[code]`      | Deep link `kitty://join/<code>` (works from a cold start).                                                                                                                                                                                                                |
-| `/(tabs)/claim`     | Camera (`expo-camera`) or gallery (`expo-image-picker`), category chips from the club's budgets (with remaining budget), USDC amount, note. Submit shows the live pipeline steps, then the verdict card: decision, risk bar, reasons, summary, status and Explorer links. |
-| `/(tabs)/approvals` | Claims awaiting a decision, with AI check, receipt photo (on demand), approval progress. **Approve** builds `approve_claim`, signs and sends it with MWA. **Reject** builds `reject_claim(reason_code)`.                                                                  |
-| `/(tabs)/activity`  | Feed from the API's `events`. Polls every 5 s, or Supabase realtime when the API advertises credentials. "In-app alerts (local notifications)" card. Wallet, cluster, club and Seeker status.                                                                             |
+| Route               | What it does                                                                                                                                                                                                                                                                                                                                                       |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `/` Connect         | MWA `connect()` (authorize), then one sign-in signature. Shows the cluster (Devnet / Localnet switch from the template), API and RPC URLs, and whether the web app runs a live chain or a simulation.                                                                                                                                                              |
+| `/club`             | Enter an invite code, a pasted `kitty://join/CODE` link, or a club id. Invite codes show the club's rules and let you **request to join** (the admin activates you).                                                                                                                                                                                               |
+| `/join/[code]`      | Deep link `kitty://join/<code>` (works from a cold start).                                                                                                                                                                                                                                                                                                         |
+| `/(tabs)/claim`     | Camera (`expo-camera`) or gallery (`expo-image-picker`), category chips from the club's budgets (with remaining budget), USDC amount, note. Submit shows the live pipeline steps, then the verdict card: decision, risk bar, reasons, summary, status and Explorer links. A claim that cannot be sent yet waits in an **offline queue** with a banner (see below). |
+| `/(tabs)/approvals` | Claims awaiting a decision, with AI check, receipt photo (on demand), approval progress. **Approve** builds `approve_claim`, signs and sends it with MWA. **Reject** builds `reject_claim(reason_code)`. Pull to refresh. `kitty://approve/<claimId>` or a tapped alert scrolls to and highlights a claim.                                                         |
+| `/(tabs)/activity`  | Feed from the API's `events`. Polls every 5 s, or Supabase realtime when the API advertises credentials. Pull to refresh. "In-app alerts (local notifications)" card. Wallet, cluster, club and Seeker status; **tap the wallet address to see it in full and copy it** (for `npm run demo:phone`).                                                                |
 
 ## Run it (development build)
 
@@ -90,6 +90,41 @@ Release builds allow cleartext HTTP (`expo-build-properties`, `usesCleartextTraf
 use HTTPS for anything public. Development build instead of an APK: `npm run android` / `npm run dev` with the same
 variables.
 
+## Offline-safe claims (the queue)
+
+Filing a claim is: wallet sign-in, upload the photo (`upload-url` + PUT), then `POST /api/claims` (the only step that creates the
+claim and sends the transactions). What happens when something fails depends on how far the request got
+(`src/kitty/send-errors.ts`, `classifyFailure`):
+
+| Failure                                                                                                                                                          | What the app does                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Before the claim request reached the server: photo unreadable, upload failed, API unreachable (connect phase of the claim POST), upload answered 5xx / 408 / 429 | The claim is **queued**: the photo is copied into the app's document directory (`expo-file-system`), the fields go to AsyncStorage (key `kitty.claimQueue.v1`), one entry per claim with a client id and `createdAt`. The Claim tab shows "1 claim waiting to send" with **Send now** and **Discard**.                                                                                                                                                      |
+| The claim request went out but no answer came back (timeout, connection dropped, stream cut)                                                                     | **Never resent automatically** (the server would see a duplicate receipt). The entry shows "Sent — not confirmed" with **Check Activity** (looks for a claim with the same amount and category, same member, created after the attempt) and **Discard**; after a check that found nothing, **Send again anyway** (with a warning). If the app dies while the request is in flight, the next start turns the entry into "Sent — not confirmed" the same way. |
+| The server answered with an error (400 / 401 / 403 ..., or "claim failed"), or the wallet declined to sign                                                       | The existing red card with **Try again** / **Dismiss**. Inside the queue such an entry is marked "not accepted": it is not retried by the timer, only by **Send now**.                                                                                                                                                                                                                                                                                      |
+
+Retries (`src/kitty/claim-queue.ts`, wired in `src/features/claims/claim-queue-provider.tsx`): when the app returns to the foreground
+and every 30 s while it is open, per-claim backoff (0, 30 s, 1 min, 2 min, 4 min, then 5 min between automatic attempts; the foreground
+retry ignores the backoff). An entry is never sent twice at once. The timer never opens a wallet prompt: without a live session it
+waits, and **Send now** may ask the wallet to sign in. Entries belong to the wallet that filed them. The logic is unit-tested
+(`src/kitty/claim-queue.test.ts`: state transitions, no double send, "not confirmed" never auto-resent, crash recovery, backoff,
+matching).
+
+## Deep links
+
+| Link                        | Opens                                                                                                                                                                                                                                                    |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kitty://join/<code>`       | the join screen for that invite code (file route `src/app/join/[code].tsx`)                                                                                                                                                                              |
+| `kitty://approve/<claimId>` | the Approvals tab, scrolled to that claim with an amber highlight (`src/app/+native-intent.ts` rewrites it to the tab; the claim id travels in `src/kitty/pending-approval.ts`, so it also works from a cold start while the wallet is still connecting) |
+
+Tapping the local "Claim needs your approval" notification does the same as the approve link (the notification carries the claim
+id and the link in its `data`). The Activity tab's "Send test alert" posts such a notification for the first claim waiting for a
+decision. Try a link on a device:
+
+```bash
+adb shell am start -a android.intent.action.VIEW -d "kitty://approve/<claimId>" app.kitty.club
+adb shell am start -a android.intent.action.VIEW -d "kitty://join/<code>" app.kitty.club
+```
+
 ## The MWA flow
 
 1. **Connect**: `useMobileWallet().connect()` opens the wallet; the user authorizes Kitty for the selected cluster
@@ -149,16 +184,34 @@ npm run kitty:idl     # copies ../idl/kitty.json -> anchor/target/idl/kitty.json
 
 ## Verification
 
-Static: `npx tsc --noEmit`, `npx expo lint` and `npx prettier --check .` are clean; `npm test` (vitest, 19 tests) covers the
+Static: `npx tsc --noEmit`, `npx expo lint` and `npx prettier --check .` are clean; `npm test` (vitest, 73 tests) covers the
 wallet auth formats (session token and per-request signature verified with ed25519), Club / Claim decoding,
 `approve_claim` / `reject_claim` accounts and data, error mapping (including empty native MWA errors), session persistence
-rules and API normalisation.
+rules and API normalisation, plus the offline queue (`claim-queue.test.ts`) and deep links (`links.test.ts`).
 
 On a device (Android 15 x86_64 emulator, 1080x2400, Solana Mobile fake wallet, local validator + Next.js API + local
 Supabase, `adb reverse` for 3000 / 8899 / 8900 only, **not** 54321): cold start with a stored session (no wallet prompt),
 receipt upload through the API, AI verdict, automatic payout with the tx link, a failed submit with the retry card, the
 Approvals tab with the receipt photo (served by the API), `approve_claim` signed and sent through MWA (including a wallet
-error with Try again, then success and payout) and the Activity feed. The layout was also checked at 720x1600 (360 dp).
+error with Try again, then success and payout) and the Activity feed. See "Device checks of the offline queue and deep links" below. The layout was also checked at 720x1600 (360 dp).
+
+### Device checks of the offline queue and deep links
+
+Android 15 x86_64 emulator, fake wallet, local stack, `adb reverse` for 3000 / 8899 / 8900:
+
+- **Camera path**: "Snap receipt" with the emulator's emulated camera -> preview -> form -> submit -> AI verdict ("Paid automatically",
+  mock extractor labelled). The emulated camera's still frame is black with a time stamp; the mock reader ignores the image anyway.
+- **Offline**: `adb reverse --remove tcp:3000`, file a claim -> "1 claim waiting to send" (Send now / Discard) with the connect error;
+  the banner survives `am force-stop` + relaunch; after `scripts/phone-setup.sh` the claim is sent by itself (within the first
+  retry after the restore) and a "Queued claim sent" note appears.
+- **Sent, not confirmed**: a local test proxy that forwards `POST /api/claims` to the API and cuts the phone's connection ->
+  "Sent — not confirmed"; **Check Activity** finds the claim ("Found it"). A proxy that drops the request without forwarding ->
+  "No matching claim in Activity yet" + **Send again anyway** (confirm dialog) -> sent.
+- **Deep links**: `adb shell am start -a android.intent.action.VIEW -d "kitty://approve/<claimId>" app.kitty.club` from a running
+  app and from a cold start, the notification from the Activity tab's "Send test alert" tapped while the app runs and after the
+  process was killed (all scroll to the claim and pulse an amber ring); `kitty://join/<code>` still opens the join screen.
+- **Wallet address**: Activity -> Wallet and club -> tap "Wallet: hfkT..9E9v" shows all 44 characters and copies them.
+- 720x1600 at 320 dpi (`adb shell wm size 720x1600; wm density 320`): banners, the full address, Activity and Approvals wrap, nothing is cut.
 
 Things to know when testing against the **mock** agent (`GET /api/config` says `agent: mock`):
 

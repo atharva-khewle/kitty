@@ -23,7 +23,7 @@
 ### Checkpoint 1 (28 Nov 03:41 IST)
 | Idea | I | T | C | W | h | P | Status |
 |---|---|---|---|---|---|---|---|
-| Approve claims via Solana Actions/blinks (Telegram/X unfurl) | 4 | 3 | 3 | 5 | 3 | 12 | parked — needs a public URL (local-only directive) |
+| Approve claims via Solana Actions/blinks (Telegram/X unfurl) | 4 | 3 | 3 | 5 | 3 | 12 | **built (checkpoint 3)**: endpoints, QR, wallet-side test; unfurl needs a public URL |
 | Direct vendor pay via Solana Pay QR (pre-approved spend, no reimbursement) | 5 | 3 | 2 | 5 | 4 | 6.5 | roadmap — must keep invariant 1 (requires approvals) |
-| Sponsor-earmarked deposits (deposit memo → per-sponsor proof view) | 3 | 2 | 4 | 3 | 1.5 | 21 | polish candidate |
+| Sponsor-earmarked deposits (deposit memo → per-sponsor proof view) | 3 | 2 | 4 | 3 | 1.5 | 21 | **built (checkpoint 3)**: memo verified on chain, attribution rule, printable report |
 | Skip payee-ATA rent on non-paying attests (optional account) | 2 | 1 | 4 | 1 | 1 | 16 | roadmap note |

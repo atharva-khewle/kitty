@@ -21,6 +21,7 @@ import { bytesToHex } from '@noble/hashes/utils.js'
 import { getBase58Decoder, getBase64Decoder } from '@solana/kit'
 import { fetch as streamingFetch } from 'expo/fetch'
 import { API_URL, AUTH_SIG_ENCODING, AUTH_TS_UNIT } from './config'
+import { ClaimSendError, CONNECT_FAILURE } from './send-errors'
 import { utf8Decode, utf8Encode } from './utf8'
 import {
   normalizeClaim,
@@ -151,10 +152,9 @@ export function absoluteUrl(urlOrPath: string): string {
 
 /**
  * Android blocks the app's network (even DNS for "localhost") for a moment after a wallet screen closes. Those
- * failures happen before any byte is sent, so they are safe to retry for every method, writes included.
+ * failures happen before any byte is sent, so they are safe to retry for every method, writes included
+ * (CONNECT_FAILURE lives in send-errors.ts, next to the rest of the "did it reach the server" logic).
  */
-const CONNECT_FAILURE =
-  /UnknownHost|Unable to resolve|ConnectException|Failed to connect|ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|Network request failed/i
 const RETRY_DELAYS_MS = [500, 1000, 2000]
 
 async function retryConnect<T>(op: () => Promise<T>): Promise<T> {
@@ -332,6 +332,14 @@ export interface SubmitClaimResult {
   summary?: string
 }
 
+/** The server answered, in the NDJSON stream, that the claim failed. Not a network problem: shown as a normal error. */
+class PipelineError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'PipelineError'
+  }
+}
+
 function parseLine(
   line: string,
   handlers: { onStep?: (s: PipelineStepEvent) => void; onClaimId?: (id: string) => void },
@@ -358,7 +366,7 @@ function parseLine(
       })
       return undefined
     case 'error':
-      throw new Error(String(msg.message ?? 'Claim failed'))
+      throw new PipelineError(String(msg.message ?? 'Claim failed'))
     case 'result':
       return msg.result as Record<string, any>
     default:
@@ -374,7 +382,15 @@ function parseLine(
 export async function submitClaim(
   auth: AuthContext,
   input: SubmitClaimInput,
-  handlers: { onStep?: (s: PipelineStepEvent) => void; onClaimId?: (id: string) => void } = {},
+  handlers: {
+    onStep?: (s: PipelineStepEvent) => void
+    onClaimId?: (id: string) => void
+    /**
+     * Called right before the request is first attempted, i.e. from this moment the server may see it. The offline
+     * queue persists a marker here so a crash mid-request is treated as "sent, not confirmed" (never resent blindly).
+     */
+    onBeforePost?: () => void | Promise<void>
+  } = {},
 ): Promise<SubmitClaimResult> {
   const body = JSON.stringify({
     clubId: input.clubId,
@@ -387,7 +403,16 @@ export async function submitClaim(
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 180_000)
   let result: Record<string, any> | undefined
+  let seenClaimId: string | undefined
+  const lineHandlers = {
+    onStep: handlers.onStep,
+    onClaimId: (id: string) => {
+      seenClaimId = id
+      handlers.onClaimId?.(id)
+    },
+  }
   try {
+    await handlers.onBeforePost?.()
     let res
     try {
       res = await retryConnect(() =>
@@ -399,37 +424,63 @@ export async function submitClaim(
         }),
       )
     } catch (e) {
-      if ((e as Error)?.name === 'AbortError') throw new Error('The AI check timed out')
-      throw new Error(`Cannot reach the Kitty API at ${API_URL} (${(e as Error)?.message ?? 'network error'})`)
+      const msg = (e as Error)?.message ?? 'network error'
+      // Timed out waiting for the server: the request went out, we just never heard back.
+      if ((e as Error)?.name === 'AbortError') {
+        throw new ClaimSendError('The AI check timed out: no answer from the server.', 'sent', { cause: e })
+      }
+      // The connection could not even be opened: the server never saw the request.
+      if (CONNECT_FAILURE.test(msg)) {
+        throw new ClaimSendError(`Cannot reach the Kitty API at ${API_URL} (${msg})`, 'not-sent', { cause: e })
+      }
+      // Any other failure may have happened after the request left the phone.
+      throw new ClaimSendError(`The connection to the Kitty API was lost${msg ? ` (${msg})` : ''}.`, 'sent', {
+        cause: e,
+      })
     }
     if (!res.ok) {
       const errBody = await parse(res)
       throw new ApiError(errorMessage(errBody, res.status), res.status, errBody)
     }
-    const reader = res.body?.getReader()
-    if (reader) {
-      let buffered: number[] = []
-      const flushLine = () => {
-        const line = utf8Decode(new Uint8Array(buffered))
-        buffered = []
-        result = parseLine(line, handlers) ?? result
-      }
-      for (;;) {
-        const { done, value } = await reader.read()
-        if (done) break
-        for (const byte of value) {
-          if (byte === 10) flushLine()
-          else buffered.push(byte)
+    try {
+      const reader = res.body?.getReader()
+      if (reader) {
+        let buffered: number[] = []
+        const flushLine = () => {
+          const line = utf8Decode(new Uint8Array(buffered))
+          buffered = []
+          result = parseLine(line, lineHandlers) ?? result
         }
+        for (;;) {
+          const { done, value } = await reader.read()
+          if (done) break
+          for (const byte of value) {
+            if (byte === 10) flushLine()
+            else buffered.push(byte)
+          }
+        }
+        if (buffered.length) flushLine()
+      } else {
+        for (const line of (await res.text()).split('\n')) result = parseLine(line, lineHandlers) ?? result
       }
-      if (buffered.length) flushLine()
-    } else {
-      for (const line of (await res.text()).split('\n')) result = parseLine(line, handlers) ?? result
+    } catch (e) {
+      // The server's own "claim failed" line is an answer. Anything else here is a broken or timed-out stream.
+      if (e instanceof PipelineError) throw e
+      const timedOut = (e as Error)?.name === 'AbortError'
+      throw new ClaimSendError(
+        timedOut
+          ? 'The AI check timed out: the server stopped answering.'
+          : `The connection broke while the server was checking the claim${(e as Error)?.message ? ` (${(e as Error).message})` : ''}.`,
+        'sent',
+        { claimId: seenClaimId, cause: e },
+      )
     }
   } finally {
     clearTimeout(timer)
   }
-  if (!result) throw new Error('The server closed the stream without a verdict')
+  if (!result) {
+    throw new ClaimSendError('The server closed the stream without a verdict', 'sent', { claimId: seenClaimId })
+  }
   return {
     claimId: String(result.claimId ?? ''),
     claim: normalizeClaim(result.claim, { summary: result.summary, reasons: result.reasons }),

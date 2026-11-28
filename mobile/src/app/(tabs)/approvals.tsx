@@ -1,8 +1,30 @@
 import { useMutation } from '@tanstack/react-query'
 import { openURL } from 'expo-linking'
-import { useState } from 'react'
-import { ActivityIndicator, Image, Pressable, RefreshControl, Text, useWindowDimensions, View } from 'react-native'
-import { Badge, Button, Card, Chip, ErrorText, Muted, Screen, SectionLabel, Title } from '../../components/ui'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  ActivityIndicator,
+  Image,
+  Pressable,
+  RefreshControl,
+  type ScrollViewInstance,
+  Text,
+  useWindowDimensions,
+  View,
+  type LayoutChangeEvent,
+} from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import {
+  Badge,
+  Button,
+  Card,
+  Chip,
+  ErrorText,
+  Muted,
+  Screen,
+  SectionLabel,
+  Title,
+  useManualRefresh,
+} from '../../components/ui'
 import { ReasonList, statusLabel, statusTone, TxLink } from '../../components/verdict-card'
 import { isLiveClaim, useDecision } from '../../features/approvals/use-decision'
 import { useKittyConfig } from '../../features/config/config-provider'
@@ -12,6 +34,13 @@ import { SeekerBadge } from '../../features/seeker/use-seeker'
 import { useSession } from '../../features/session/session-provider'
 import { fetchReceiptUrl } from '../../kitty/api'
 import { formatUsdc, shortAddress, timeAgo } from '../../kitty/format'
+import {
+  clearHandledApproval,
+  clearPendingApproval,
+  getPendingApproval,
+  resolveApproval,
+  subscribePendingApproval,
+} from '../../kitty/pending-approval'
 import { approvalCount, describeKittyError, hasApproved, REJECT_REASONS, useOnchainClaims } from '../../kitty/program'
 import { ACTIONABLE_STATUSES, type ClaimView } from '../../kitty/types'
 
@@ -21,6 +50,7 @@ export default function ApprovalsScreen() {
   const { sessionToken, signIn } = useSession()
   const { getExplorerUrl } = useNetwork()
   const decision = useDecision()
+  const topInset = useSafeAreaInsets().top
   // Below ~340 dp the two buttons stack (the long label would not fit next to Reject on one line).
   const narrow = useWindowDimensions().width < 340
   const [rejectingId, setRejectingId] = useState<string | null>(null)
@@ -38,6 +68,41 @@ export default function ApprovalsScreen() {
   const result = decision.data
 
   const signInMutation = useMutation({ mutationFn: signIn })
+  const { refreshing, onRefresh } = useManualRefresh(() => Promise.all([clubQuery.refetch(), onchain.refetch()]))
+
+  // "Open this claim": a tapped notification or a kitty://approve/<claimId> link asks for a claim (pending-approval.ts).
+  // Once its card is laid out we scroll to it and pulse a ring around it; if it is not listed we say so.
+  const scrollRef = useRef<ScrollViewInstance>(null)
+  const cardY = useRef(new Map<string, number>())
+  const [layoutVersion, setLayoutVersion] = useState(0)
+  const target = useSyncExternalStore(subscribePendingApproval, getPendingApproval, getPendingApproval)
+  const onCardLayout = useCallback((claimId: string, e: LayoutChangeEvent) => {
+    const y = e.nativeEvent.layout.y
+    if (cardY.current.get(claimId) !== y) {
+      cardY.current.set(claimId, y)
+      setLayoutVersion((v) => v + 1)
+    }
+  }, [])
+  const renderedIds = [...actionable, ...checking, ...decided].map((c) => c.id).join(',')
+  const highlight = target?.state === 'shown' ? target : null
+  const missing = target?.state === 'missing'
+  const clearHighlight = useCallback(() => clearPendingApproval(highlight?.nonce), [highlight?.nonce])
+
+  useEffect(() => {
+    if (!target || target.state !== 'pending') return
+    const y = cardY.current.get(target.claimId)
+    if (y !== undefined) {
+      // leave the status bar and a little air above the card
+      scrollRef.current?.scrollTo({ y: Math.max(0, y - topInset - 12), animated: true })
+      resolveApproval(target.nonce, 'shown')
+      return
+    }
+    // The card is not on screen (yet). Wait while the club is loading or the card is about to be laid out.
+    if (!club || renderedIds.split(',').includes(target.claimId)) return
+    resolveApproval(target.nonce, 'missing')
+  }, [target, club, renderedIds, layoutVersion, topInset])
+  // Leaving the screen ends a running highlight, so coming back later does not replay it.
+  useEffect(() => () => clearHandledApproval(), [])
 
   if (clubQuery.isLoading && !club) {
     return (
@@ -49,12 +114,9 @@ export default function ApprovalsScreen() {
 
   return (
     <Screen
+      scrollRef={scrollRef}
       refreshControl={
-        <RefreshControl
-          refreshing={clubQuery.isRefetching}
-          onRefresh={() => void clubQuery.refetch()}
-          tintColor="#f59e0b"
-        />
+        <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#f59e0b" colors={['#f59e0b']} />
       }
     >
       <Title
@@ -112,6 +174,19 @@ export default function ApprovalsScreen() {
         </Card>
       ) : null}
 
+      {missing ? (
+        <Card tone="warn">
+          <Text className="font-semibold text-gray-900 dark:text-white">That claim is not in the list any more</Text>
+          <Muted>
+            It may have been decided already, or it is older than the claims shown here. Check the Activity tab for its
+            history.
+          </Muted>
+          <View className="mt-3">
+            <Button label="Dismiss" variant="secondary" small onPress={() => clearPendingApproval()} />
+          </View>
+        </Card>
+      ) : null}
+
       <SectionLabel>Needs a decision ({actionable.length})</SectionLabel>
       {actionable.length === 0 ? <Muted>Nothing waiting. New claims appear here within a few seconds.</Muted> : null}
       {actionable.map((claim) => {
@@ -160,6 +235,8 @@ export default function ApprovalsScreen() {
             threshold={threshold}
             mine={mine}
             canViewReceipt={claim.hasFile}
+            onLayout={(e) => onCardLayout(claim.id, e)}
+            highlight={highlight?.claimId === claim.id ? { nonce: highlight.nonce, onDone: clearHighlight } : null}
           >
             {canAct ? (
               rejectingId === claim.id ? (
@@ -238,7 +315,11 @@ export default function ApprovalsScreen() {
         <>
           <SectionLabel>AI is checking ({checking.length})</SectionLabel>
           {checking.map((c) => (
-            <Card key={c.id}>
+            <Card
+              key={c.id}
+              onLayout={(e) => onCardLayout(c.id, e)}
+              highlight={highlight?.claimId === c.id ? { nonce: highlight.nonce, onDone: clearHighlight } : null}
+            >
               <View className="flex-row items-center justify-between">
                 <Text className="font-semibold text-gray-900 dark:text-white">
                   {formatUsdc(c.amountMinor)} USDC {c.memberName ? `- ${c.memberName}` : ''}
@@ -255,7 +336,11 @@ export default function ApprovalsScreen() {
         <>
           <SectionLabel>Recently decided</SectionLabel>
           {decided.map((c) => (
-            <Card key={c.id}>
+            <Card
+              key={c.id}
+              onLayout={(e) => onCardLayout(c.id, e)}
+              highlight={highlight?.claimId === c.id ? { nonce: highlight.nonce, onDone: clearHighlight } : null}
+            >
               <View className="flex-row items-center justify-between">
                 <Text className="font-semibold text-gray-900 dark:text-white">
                   {formatUsdc(c.amountMinor)} USDC {c.memberName ? `- ${c.memberName}` : ''}
@@ -287,6 +372,8 @@ function ClaimCard({
   threshold,
   mine,
   canViewReceipt,
+  onLayout,
+  highlight,
   children,
 }: {
   claim: ClaimView
@@ -295,6 +382,8 @@ function ClaimCard({
   threshold?: number
   mine: boolean
   canViewReceipt: boolean
+  onLayout?: (e: LayoutChangeEvent) => void
+  highlight?: { nonce: number; onDone: () => void } | null
   children?: React.ReactNode
 }) {
   const { getAuth } = useSession()
@@ -308,7 +397,7 @@ function ClaimCard({
   })
 
   return (
-    <Card tone={claim.status === 'AgentFlagged' ? 'warn' : 'default'}>
+    <Card tone={claim.status === 'AgentFlagged' ? 'warn' : 'default'} onLayout={onLayout} highlight={highlight}>
       <View className="flex-row items-start justify-between">
         <View className="flex-1 pr-2">
           <Text className="text-xl font-extrabold text-gray-900 dark:text-white">

@@ -48,6 +48,17 @@ What remains:
 
 Gaps vs judging, updated: (1) not deployed, so the devnet program ID and live link are missing and need the founder's go-ahead; (2) the AI paths have only run in mock mode; (3) mobile is verified on an emulator, not on a phone.
 
+## Checkpoint 3 — 28 Nov 2026 (IST afternoon)
+
+User asked to finish the remaining add-ons; keys come later. Built by four parallel agents, reviewed and committed by the orchestrator:
+
+- **Approval blinks (Solana Actions).** Approve or reject from any wallet; the server returns an unsigned tx with exactly one Kitty instruction and verifies the confirmed tx before recording it. `actions:local` 12 of 12.
+- **Sponsor-earmarked deposits.** Deposit memo on chain, server-side verification, pro-rata attribution rule (20 unit tests), proof-page Sponsors section, printable sponsor report, CSV columns, migration 0003. `sponsors:local` 12 of 12. Demo club now funded by two fictional sponsors.
+- **Mobile.** Offline-safe claim queue (never double-sends), notification and `kitty://approve` deep links, full wallet address copy, camera path checked on the emulator, Back no longer stalls on the connect screen. 73 tests.
+- **Scripts.** `setup-android.sh` (idempotent toolchain installer, `--check`), `dev-up.sh` / `dev-down.sh`, `check-all.sh`.
+- **Docs.** Pollar corrected to "built, waiting for a key" (it was wired all along).
+- Remaining: keys and live AI runs, founder decisions (deploy, hub, team, repo), web screenshots, demo video, a physical phone.
+
 ## Now
 - 28 Nov 02:20 — user-approved extras (CONTRACT §7): AI-forged receipt shield (C2PA+EXIF), Ask-the-Treasury agent, cost per attendee (Firecrawl event page), agent trust score + burn-down. All four are built and shown in the web app.
 - 28 Nov 01:55 — user directive: local only, no deployment (see DECISIONS). Still in force.

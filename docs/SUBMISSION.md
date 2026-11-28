@@ -12,7 +12,7 @@ The founder said to keep everything local, so nothing is deployed. The whole sta
 | Agent package | 318 tests pass. Receipt reading is in mock mode until `ANTHROPIC_API_KEY` is set. Firecrawl is mock until `FIRECRAWL_API_KEY` is set. No live run yet `[TBD: live run once the keys are added]` |
 | Web app | `tsc`, lint and `npm run build` pass. Runs on http://localhost:3000. Not hosted `[TBD: live link, pending founder go-ahead]` |
 | End to end | `cd web && npm run e2e:local`: 17 of 17 pass on the real local validator and local Supabase, through the real app API. Check list in `README.md` |
-| Mobile | `tsc` clean, 19 tests pass. Release APKs built locally. The x86_64 APK ran on an Android 15 emulator with the Solana Mobile fake wallet: sign-in, claim, auto-pay, and an approval signed through MWA that released a 120 USDC payout. Not run on a physical phone. Seeker badge not verified. APK link `[TBD: pending founder go-ahead]` |
+| Mobile | `tsc`, lint and prettier clean, 73 tests pass. Offline-safe claim queue, `kitty://approve/<id>` deep links from alerts, full wallet address copy, camera path checked. Release APKs built locally. The x86_64 APK ran on an Android 15 emulator with the Solana Mobile fake wallet: sign-in, claim, auto-pay, and an approval signed through MWA that released a 120 USDC payout. Not run on a physical phone. Seeker badge not verified. APK link `[TBD: pending founder go-ahead]` |
 | Supabase | The local stack is verified (Auth, private Storage, Realtime, RLS). No hosted project `[TBD]` |
 | Pollar | Built behind a key: email login, Pollar payout address, device-key sign-in. Needs a Pollar test-mode key for a live run |
 | Demo video, GIF, web screenshots | Not made `[TBD]`. Phone screenshots exist in `docs/screenshots/` |

@@ -2,9 +2,11 @@ import { CameraView, useCameraPermissions } from 'expo-camera'
 import * as ImagePicker from 'expo-image-picker'
 import { useFocusEffect, useRouter } from 'expo-router'
 import { useCallback, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Image, Text, View } from 'react-native'
+import { ActivityIndicator, Image, type ScrollViewInstance, Text, View } from 'react-native'
 import { Button, Card, Chip, ErrorText, Field, Muted, Screen, SectionLabel, Title } from '../../components/ui'
 import { VerdictCard } from '../../components/verdict-card'
+import { ClaimQueueBanner } from '../../features/claims/claim-queue-banner'
+import { useClaimQueue } from '../../features/claims/claim-queue-provider'
 import { useClub } from '../../features/club/club-provider'
 import { useKittyConfig } from '../../features/config/config-provider'
 import { useClubRole } from '../../features/club/use-club-query'
@@ -12,6 +14,7 @@ import { useSession } from '../../features/session/session-provider'
 import { requestUploadUrl, submitClaim, uploadReceipt, type SubmitClaimResult } from '../../kitty/api'
 import { formatUsdc, parseUsdc } from '../../kitty/format'
 import { describeKittyError } from '../../kitty/program'
+import { classifyFailure, type ClaimSendError, type FilingStage } from '../../kitty/send-errors'
 
 type Photo = { uri: string; mime: string; name?: string }
 type Phase = 'idle' | 'working' | 'done'
@@ -42,6 +45,8 @@ export default function ClaimScreen() {
   const { setClubRef } = useClub()
   const { sessionToken, getAuth } = useSession()
   const { supabase } = useKittyConfig()
+  const { queue } = useClaimQueue()
+  const scrollRef = useRef<ScrollViewInstance>(null)
   const [permission, requestPermission] = useCameraPermissions()
   const cameraRef = useRef<CameraView>(null)
   const [cameraReady, setCameraReady] = useState(false)
@@ -124,17 +129,24 @@ export default function ClaimScreen() {
     setSteps([])
     setPhase('working')
     const ext = photo.mime === 'image/png' ? 'png' : 'jpg'
+    const filename = safeFilename(photo.name, `receipt.${ext}`)
+    // Where a failure happened decides what it means (see send-errors.ts): before the claim request left the phone the
+    // claim can simply wait in the offline queue; once it went out without an answer it must not be resent blindly.
+    let stage: FilingStage = 'auth'
+    let postStartedAt: number | undefined
     try {
       // 1. Wallet sign-in. With a live session this is instant; otherwise the wallet opens once (MWA signMessages).
       upsertStep('auth', sessionToken ? 'Signed in with your wallet' : 'Approve sign-in in your wallet', 'running')
       const auth = await getAuth()
       upsertStep('auth', 'Signed in with your wallet', 'done')
+      stage = 'upload'
 
       // 2. Receipt photo: PUT to the API, which stores it in the private bucket (the phone only needs the API host).
       upsertStep('upload', 'Uploading the receipt photo', 'running')
       const target = await requestUploadUrl(auth, { clubId: club.id, contentType: photo.mime })
       await uploadReceipt(target, photo.uri, photo.mime, supabase?.anonKey)
       upsertStep('upload', 'Receipt uploaded', 'done')
+      stage = 'claim'
 
       // 3. File the claim: the server streams the AI pipeline, then returns the verdict.
       const res = await submitClaim(
@@ -145,20 +157,56 @@ export default function ClaimScreen() {
           categoryId: effectiveCategory,
           note: note.trim(),
           filePath: target.path,
-          filename: safeFilename(photo.name, `receipt.${ext}`),
+          filename,
           mimeType: photo.mime,
         },
         {
           onStep: (s) => upsertStep(`srv-${s.key}`, STEP_LABELS[s.key] ?? s.key, s.status, s.detail),
+          onBeforePost: () => {
+            postStartedAt = Date.now()
+          },
         },
       )
       setResult(res)
       setPhase('done')
       void clubQuery.refetch()
     } catch (e) {
+      const message = describeKittyError(e)
+      const kind = classifyFailure(e, stage)
+      if ((kind === 'not-sent' || kind === 'unconfirmed') && wallet) {
+        // Keep the claim on the phone (photo copied to the document directory) instead of losing it.
+        try {
+          await queue.enqueue(
+            {
+              wallet,
+              clubId: club.id,
+              amountMinor: Number(amountMinor),
+              categoryId: effectiveCategory,
+              note: note.trim(),
+              filename,
+              mimeType: photo.mime,
+              photoUri: photo.uri,
+            },
+            kind === 'unconfirmed'
+              ? {
+                  status: 'unconfirmed',
+                  error: message,
+                  sentAt: postStartedAt ?? Date.now(),
+                  claimId: (e as ClaimSendError).claimId,
+                }
+              : { status: 'queued', error: message },
+          )
+          reset()
+          // Back to the top, where the banner is. After the re-render: the form just got shorter.
+          setTimeout(() => scrollRef.current?.scrollTo({ y: 0, animated: true }), 150)
+          return
+        } catch {
+          // The photo could not be saved either: fall back to the usual error with "Try again".
+        }
+      }
       // The photo, category, amount and note stay as they are, so "Try again" is one tap.
       setSteps((prev) => prev.map((s) => (s.status === 'running' ? { ...s, status: 'failed' } : s)))
-      setError(describeKittyError(e))
+      setError(message)
       setPhase('idle')
     }
   }
@@ -174,9 +222,12 @@ export default function ClaimScreen() {
   }
 
   // ------------------------------------------------------------------------------------------
+  // The offline queue is shown in every state: a claim waiting to send must be visible even when the club cannot be loaded
+  // (e.g. the app was restarted while the API is unreachable).
   if (clubQuery.isLoading && !club) {
     return (
       <Screen>
+        <ClaimQueueBanner />
         <ActivityIndicator color="#f59e0b" />
       </Screen>
     )
@@ -185,6 +236,7 @@ export default function ClaimScreen() {
     return (
       <Screen>
         <Title>Claim</Title>
+        <ClaimQueueBanner />
         <Card tone="bad">
           <Text className="font-bold text-gray-900 dark:text-white">Cannot load the club</Text>
           <ErrorText>{(clubQuery.error as Error | null)?.message}</ErrorText>
@@ -206,7 +258,7 @@ export default function ClaimScreen() {
   if (!club) return null
 
   return (
-    <Screen>
+    <Screen scrollRef={scrollRef}>
       <Title sub={club.name}>File a claim</Title>
 
       {sessionToken && club.viewerRole === 'none' ? (
@@ -218,6 +270,8 @@ export default function ClaimScreen() {
           </Muted>
         </Card>
       ) : null}
+
+      <ClaimQueueBanner />
 
       {phase === 'done' && result ? (
         <>

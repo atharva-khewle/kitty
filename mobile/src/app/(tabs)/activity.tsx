@@ -2,7 +2,7 @@ import { openURL } from 'expo-linking'
 import { useEffect, useState } from 'react'
 import { ActivityIndicator, Pressable, RefreshControl, Text, View } from 'react-native'
 import * as Notifications from 'expo-notifications'
-import { Badge, Button, Card, Muted, Screen, SectionLabel, Title } from '../../components/ui'
+import { Badge, Button, Card, Muted, Screen, SectionLabel, Title, useManualRefresh } from '../../components/ui'
 import { AccountCard } from '../../features/account/account-card'
 import { buildFeed } from '../../features/activity/feed'
 import { useRealtimeStatus } from '../../features/activity/realtime'
@@ -12,6 +12,8 @@ import { useNetwork } from '../../features/network/use-network'
 import { ensureNotificationPermission, postLocalNotification } from '../../features/notifications/notifications'
 import { POLL_INTERVAL_MS } from '../../kitty/config'
 import { timeAgo } from '../../kitty/format'
+import { approvalNotificationData } from '../../kitty/links'
+import { ACTIONABLE_STATUSES } from '../../kitty/types'
 
 export default function ActivityScreen() {
   const { club, clubQuery, isApprover } = useClubRole()
@@ -20,6 +22,10 @@ export default function ActivityScreen() {
   const { supabase } = useKittyConfig()
   const feed = buildFeed(club)
   const [alertsOn, setAlertsOn] = useState<boolean | null>(null)
+  const { refreshing, onRefresh } = useManualRefresh(() => clubQuery.refetch())
+  // The test alert points at the first claim that is waiting for a decision, so tapping it exercises the same path
+  // as the real "Claim needs your approval" alert: it opens the Approvals tab on that claim.
+  const waitingClaim = club?.claims.find((c) => ACTIONABLE_STATUSES.includes(c.status))
 
   useEffect(() => {
     Notifications.getPermissionsAsync()
@@ -37,15 +43,11 @@ export default function ActivityScreen() {
   return (
     <Screen
       refreshControl={
-        <RefreshControl
-          refreshing={clubQuery.isRefetching}
-          onRefresh={() => void clubQuery.refetch()}
-          tintColor="#f59e0b"
-        />
+        <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#f59e0b" colors={['#f59e0b']} />
       }
     >
       <Title sub={club?.name}>Activity</Title>
-      <View className="mb-1 flex-row items-center gap-2">
+      <View className="mb-1 flex-row flex-wrap items-center gap-2">
         <Badge
           tone={realtime === 'live' ? 'green' : 'gray'}
           label={realtime === 'live' ? 'Live (Supabase realtime)' : `Updating every ${POLL_INTERVAL_MS / 1000} s`}
@@ -103,9 +105,13 @@ export default function ActivityScreen() {
               variant="secondary"
               small
               onPress={() =>
-                void postLocalNotification('Kitty test alert', 'A claim needs your approval (test).').then((ok) =>
-                  setAlertsOn(ok || alertsOn),
-                )
+                void postLocalNotification(
+                  'Kitty test alert',
+                  waitingClaim
+                    ? 'A claim needs your approval (test). Tap to open it.'
+                    : 'A claim needs your approval (test).',
+                  waitingClaim && club ? approvalNotificationData(waitingClaim.id, club.id) : undefined,
+                ).then((ok) => setAlertsOn(ok || alertsOn))
               }
             />
           </View>

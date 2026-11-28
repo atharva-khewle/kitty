@@ -1,5 +1,17 @@
-import type { ReactNode } from 'react'
-import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View, type TextInputProps } from 'react-native'
+import { useCallback, useEffect, useRef, useState, type ReactNode, type Ref } from 'react'
+import {
+  ActivityIndicator,
+  Animated,
+  Pressable,
+  ScrollView,
+  type ScrollViewInstance,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  type LayoutChangeEvent,
+  type TextInputProps,
+} from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 // Small design system for Kitty, built on Uniwind (Tailwind classes) like the template.
@@ -8,14 +20,17 @@ export function Screen({
   children,
   refreshControl,
   padTop = true,
+  scrollRef,
 }: {
   children: ReactNode
   refreshControl?: React.ReactElement<any>
   padTop?: boolean
+  scrollRef?: Ref<ScrollViewInstance>
 }) {
   const insets = useSafeAreaInsets()
   return (
     <ScrollView
+      ref={scrollRef}
       className="flex-1 bg-gray-50 dark:bg-black"
       contentContainerClassName="px-4"
       contentContainerStyle={{ paddingTop: padTop ? insets.top + 16 : 12, paddingBottom: insets.bottom + 32 }}
@@ -47,9 +62,14 @@ export function SectionLabel({ children }: { children: ReactNode }) {
 export function Card({
   children,
   tone = 'default',
+  onLayout,
+  highlight,
 }: {
   children: ReactNode
   tone?: 'default' | 'warn' | 'good' | 'bad'
+  onLayout?: (e: LayoutChangeEvent) => void
+  /** Pulses an amber ring around the card (e.g. the claim a notification pointed at), then fades it out. */
+  highlight?: { nonce: number; onDone: () => void } | null
 }) {
   const border =
     tone === 'warn'
@@ -59,7 +79,65 @@ export function Card({
         : tone === 'bad'
           ? 'border-red-300 dark:border-red-800'
           : 'border-gray-200 dark:border-gray-800'
-  return <View className={`mb-3 rounded-2xl border bg-white p-4 dark:bg-gray-900 ${border}`}>{children}</View>
+  return (
+    <View onLayout={onLayout} className={`mb-3 rounded-2xl border bg-white p-4 dark:bg-gray-900 ${border}`}>
+      {children}
+      {highlight ? <HighlightRing key={highlight.nonce} onDone={highlight.onDone} /> : null}
+    </View>
+  )
+}
+
+/** Amber ring over a card: fades in, pulses three times, holds, then fades out and calls onDone. */
+function HighlightRing({ onDone }: { onDone: () => void }) {
+  const [opacity] = useState(() => new Animated.Value(0))
+  const done = useRef(onDone)
+  useEffect(() => {
+    done.current = onDone
+  })
+  useEffect(() => {
+    const pulse = Animated.sequence([
+      Animated.timing(opacity, { toValue: 1, duration: 200, useNativeDriver: true }),
+      ...[0, 1, 2].flatMap(() => [
+        Animated.timing(opacity, { toValue: 0.35, duration: 450, useNativeDriver: true }),
+        Animated.timing(opacity, { toValue: 1, duration: 450, useNativeDriver: true }),
+      ]),
+      Animated.delay(5000),
+      Animated.timing(opacity, { toValue: 0, duration: 800, useNativeDriver: true }),
+    ])
+    pulse.start(({ finished }) => {
+      if (finished) done.current()
+    })
+    return () => pulse.stop()
+  }, [opacity])
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        StyleSheet.absoluteFill,
+        { opacity, borderWidth: 3, borderColor: '#f59e0b', borderRadius: 16, backgroundColor: 'rgba(245,158,11,0.10)' },
+      ]}
+    />
+  )
+}
+
+/**
+ * Pull-to-refresh state that is true only while the USER's pull is running. (`isRefetching` of a polling query is
+ * also true during every background poll, which would make the spinner flash every few seconds.)
+ */
+export function useManualRefresh(refetch: () => Promise<unknown>) {
+  const [refreshing, setRefreshing] = useState(false)
+  const run = useRef(refetch)
+  useEffect(() => {
+    run.current = refetch
+  })
+  const onRefresh = useCallback(() => {
+    setRefreshing(true)
+    void Promise.resolve()
+      .then(() => run.current())
+      .catch(() => undefined)
+      .finally(() => setRefreshing(false))
+  }, [])
+  return { refreshing, onRefresh }
 }
 
 type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'ghost'

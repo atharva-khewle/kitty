@@ -4,6 +4,7 @@ import { AndroidImportance } from 'expo-notifications'
 import { useEffect, useRef } from 'react'
 import { Platform } from 'react-native'
 import { formatUsdc } from '../../kitty/format'
+import { approvalNotificationData } from '../../kitty/links'
 import { hasApproved, useOnchainClaims } from '../../kitty/program'
 import { ACTIONABLE_STATUSES, type ClaimView } from '../../kitty/types'
 import { useClubRole } from '../club/use-club-query'
@@ -109,7 +110,7 @@ export function useApprovalAlerts() {
         await postLocalNotification(
           'Claim needs your approval',
           `${c.memberName ?? 'A member'} filed ${formatUsdc(c.amountMinor)} USDC (${ai})`,
-          { claimId: c.id },
+          approvalNotificationData(c.id, clubId),
         )
       }
     })()

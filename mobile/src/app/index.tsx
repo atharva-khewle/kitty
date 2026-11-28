@@ -1,6 +1,6 @@
 import { useMutation } from '@tanstack/react-query'
-import { useRouter } from 'expo-router'
-import { useEffect, useRef, useState } from 'react'
+import { useFocusEffect, useRouter } from 'expo-router'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Text, View } from 'react-native'
 import { useMobileWallet } from '@wallet-ui/react-native-kit'
 import { Badge, Button, Card, ErrorText, Muted, Screen } from '../components/ui'
@@ -10,6 +10,7 @@ import { NetworkUiSelect } from '../features/network/network-ui-select'
 import { useNetwork } from '../features/network/use-network'
 import { useSession } from '../features/session/session-provider'
 import { API_URL, AUTH_MODE, SOLANA_RPC_URL } from '../kitty/config'
+import { hasPendingApproval } from '../kitty/pending-approval'
 import { describeKittyError, isProgramConfigured } from '../kitty/program'
 
 // Step 1: connect a wallet with Mobile Wallet Adapter (MWA), then sign in.
@@ -65,12 +66,16 @@ export default function ConnectScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wallet, ready])
 
-  // Wallet connected + sign-in answered + club known -> go in.
-  useEffect(() => {
-    if (wallet && (signInSettled || sessionToken) && clubRef !== undefined) {
-      router.replace(clubRef ? '/(tabs)/claim' : '/club')
-    }
-  }, [wallet, signInSettled, sessionToken, clubRef, router])
+  // Wallet connected + sign-in answered + club known -> go in. A focus effect, not a plain effect: Android Back from
+  // the tabs can land here again with nothing changed, and this screen must not sit on "Connected" then.
+  useFocusEffect(
+    useCallback(() => {
+      if (wallet && (signInSettled || sessionToken) && clubRef !== undefined) {
+        // A tapped notification / kitty://approve link that arrived before the wallet was ready still wins.
+        router.replace(clubRef ? (hasPendingApproval() ? '/(tabs)/approvals' : '/(tabs)/claim') : '/club')
+      }
+    }, [wallet, signInSettled, sessionToken, clubRef, router]),
+  )
 
   const busy = connectMutation.isPending || signInMutation.isPending || (!!wallet && !ready)
   const apiCluster = config?.cluster

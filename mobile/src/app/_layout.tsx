@@ -9,9 +9,11 @@ import {
   createSolanaLocalnet,
   MobileWalletProvider,
 } from '@wallet-ui/react-native-kit'
+import { ClaimQueueProvider } from '../features/claims/claim-queue-provider'
 import { ClubProvider } from '../features/club/club-provider'
 import { ConfigProvider } from '../features/config/config-provider'
 import { NetworkProvider } from '../features/network/network-provider'
+import { NotificationLinks } from '../features/notifications/notification-links'
 import { configureNotifications } from '../features/notifications/notifications'
 import { SessionProvider } from '../features/session/session-provider'
 import { APP_ICON, APP_URI, CLUSTER_IS_DEVNET, SOLANA_RPC_URL } from '../kitty/config'
@@ -42,8 +44,11 @@ export default function Layout() {
             <MobileWalletProvider cluster={selectedNetwork} identity={identity}>
               <SessionProvider>
                 <ClubProvider>
-                  <Stack screenOptions={{ headerShown: false }} />
-                  <StatusBar style="auto" />
+                  <ClaimQueueProvider>
+                    <Stack screenOptions={{ headerShown: false }} />
+                    <NotificationLinks />
+                    <StatusBar style="auto" />
+                  </ClaimQueueProvider>
                 </ClubProvider>
               </SessionProvider>
             </MobileWalletProvider>
