@@ -1,51 +1,60 @@
 "use client";
 
+import Alert from "@mui/material/Alert";
+import MuiButton from "@mui/material/Button";
+import MuiCard from "@mui/material/Card";
+import Chip from "@mui/material/Chip";
+import CircularProgress from "@mui/material/CircularProgress";
+import LinearProgress from "@mui/material/LinearProgress";
+import MuiSkeleton from "@mui/material/Skeleton";
 import { forwardRef, type ButtonHTMLAttributes, type HTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
-import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/cn";
+
+// Shared building blocks. Since the black-and-gold redesign they render Material UI components (theme in
+// src/theme/theme.ts); their props stay the same so every page picks the new look up without call-site changes.
 
 // ───────────── Button ─────────────
 type Variant = "primary" | "secondary" | "ghost" | "danger" | "success";
 type Size = "sm" | "md" | "lg";
 
-const variants: Record<Variant, string> = {
-  primary: "bg-primary text-primary-fg hover:opacity-90 shadow-sm",
-  secondary: "bg-card2 text-fg border border-border hover:bg-border/60",
-  ghost: "text-fg hover:bg-card2",
-  danger: "bg-bad/15 text-bad border border-bad/30 hover:bg-bad/25",
-  success: "bg-ok text-white hover:opacity-90 shadow-sm",
-};
-const sizes: Record<Size, string> = {
-  sm: "h-8 px-3 text-xs gap-1.5",
-  md: "h-10 px-4 text-sm gap-2",
-  lg: "h-12 px-6 text-base gap-2",
-};
+const buttonVariants = {
+  primary: { variant: "contained", color: "primary", sx: {} },
+  secondary: { variant: "outlined", color: "inherit", sx: { borderColor: "divider", "&:hover": { borderColor: "primary.main" } } },
+  ghost: { variant: "text", color: "inherit", sx: {} },
+  danger: { variant: "outlined", color: "error", sx: {} },
+  success: { variant: "contained", color: "success", sx: {} },
+} as const;
+const buttonSizes = { sm: "small", md: "medium", lg: "large" } as const;
 
 export const Button = forwardRef<
   HTMLButtonElement,
-  ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: Size; loading?: boolean }
+  Omit<ButtonHTMLAttributes<HTMLButtonElement>, "color"> & { variant?: Variant; size?: Size; loading?: boolean }
 >(function Button({ className, variant = "primary", size = "md", loading, disabled, children, ...props }, ref) {
+  const v = buttonVariants[variant];
   return (
-    <button
+    <MuiButton
       ref={ref}
-      disabled={disabled || loading}
-      className={cn(
-        "inline-flex items-center justify-center rounded-lg font-medium transition select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50",
-        variants[variant],
-        sizes[size],
-        className,
-      )}
+      variant={v.variant}
+      color={v.color}
+      size={buttonSizes[size]}
+      loading={loading ?? false}
+      disabled={disabled}
+      className={className}
+      sx={{ gap: 1, whiteSpace: "nowrap", ...v.sx }}
       {...props}
     >
-      {loading ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
       {children}
-    </button>
+    </MuiButton>
   );
 });
 
 // ───────────── Card ─────────────
-export function Card({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("rounded-2xl border border-border bg-card shadow-sm", className)} {...props} />;
+export function Card({ className, children, ...props }: HTMLAttributes<HTMLDivElement>) {
+  return (
+    <MuiCard className={className} {...props}>
+      {children}
+    </MuiCard>
+  );
 }
 export function CardHeader({ title, subtitle, action, className }: { title: ReactNode; subtitle?: ReactNode; action?: ReactNode; className?: string }) {
   return (
@@ -64,25 +73,26 @@ export function CardBody({ className, ...props }: HTMLAttributes<HTMLDivElement>
 
 // ───────────── Badge / chip ─────────────
 export type Tone = "neutral" | "ok" | "warn" | "bad" | "info" | "primary";
-const tones: Record<Tone, string> = {
-  neutral: "bg-card2 text-muted border-border",
-  ok: "bg-ok/15 text-ok border-ok/30",
-  warn: "bg-warn/15 text-warn border-warn/30",
-  bad: "bg-bad/15 text-bad border-bad/30",
-  info: "bg-info/15 text-info border-info/30",
-  primary: "bg-primary/15 text-primary border-primary/30",
-};
+const chipColor = { neutral: "default", ok: "success", warn: "warning", bad: "error", info: "info", primary: "primary" } as const;
 export function Badge({ tone = "neutral", className, children, title }: { tone?: Tone; className?: string; children: ReactNode; title?: string }) {
   return (
-    <span title={title} className={cn("inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium", tones[tone], className)}>
-      {children}
-    </span>
+    <Chip
+      component="span" // badges sit inline inside <p> text; a <div> there is invalid HTML
+      size="small"
+      variant="outlined"
+      color={chipColor[tone]}
+      title={title}
+      className={className}
+      label={children}
+      sx={{ height: 22, fontSize: 12, "& .MuiChip-label": { display: "inline-flex", alignItems: "center", gap: 0.5, px: 1 } }}
+    />
   );
 }
 
 // ───────────── Form ─────────────
+// Native fields (so every caller's ref/onChange types stay exact), styled like MUI outlined inputs.
 const field =
-  "w-full rounded-lg border border-border bg-card px-3 text-sm text-fg placeholder:text-muted/70 focus:border-primary focus:outline-2 focus:outline-primary/30 disabled:opacity-60";
+  "w-full rounded-[10px] border border-border bg-card px-3 text-sm text-fg transition-colors placeholder:text-muted/70 hover:border-muted/60 focus:border-primary focus:outline-2 focus:outline-primary/25 disabled:opacity-60";
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(function Input({ className, ...p }, ref) {
   return <input ref={ref} className={cn(field, "h-10", className)} {...p} />;
@@ -104,22 +114,26 @@ export function Field({ label, hint, children, className }: { label: string; hin
 }
 
 // ───────────── Misc ─────────────
+const progressColor = { primary: "primary", ok: "success", warn: "warning", bad: "error" } as const;
 export function Progress({ value, max, tone = "primary" }: { value: number; max: number; tone?: "primary" | "ok" | "warn" | "bad" }) {
   const pct = max > 0 ? Math.min(100, Math.max(0, (value / max) * 100)) : 0;
-  const color = tone === "primary" ? "bg-primary" : tone === "ok" ? "bg-ok" : tone === "warn" ? "bg-warn" : "bg-bad";
   return (
-    <div className="h-2 w-full overflow-hidden rounded-full bg-card2" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
-      <div className={cn("h-full rounded-full transition-all", color)} style={{ width: `${pct}%` }} />
-    </div>
+    <LinearProgress
+      variant="determinate"
+      value={pct}
+      color={progressColor[tone]}
+      aria-valuenow={Math.round(pct)}
+      sx={{ height: 8, borderRadius: 99, bgcolor: "var(--card2)", "& .MuiLinearProgress-bar": { borderRadius: 99 } }}
+    />
   );
 }
 
 export function Spinner({ className }: { className?: string }) {
-  return <Loader2 className={cn("size-4 animate-spin", className)} aria-label="Loading" />;
+  return <CircularProgress size={16} thickness={5} color="inherit" className={className} aria-label="Loading" />;
 }
 
 export function Skeleton({ className }: { className?: string }) {
-  return <div className={cn("pulse-soft rounded-lg bg-card2", className)} />;
+  return <MuiSkeleton variant="rounded" className={className} sx={{ bgcolor: "var(--card2)" }} />;
 }
 
 export function EmptyState({ title, children }: { title: string; children?: ReactNode }) {
@@ -141,7 +155,11 @@ export function Stat({ label, value, hint }: { label: string; value: ReactNode; 
   );
 }
 
+const alertSeverity = { info: "info", warn: "warning", bad: "error", ok: "success" } as const;
 export function Notice({ tone = "info", children, className }: { tone?: "info" | "warn" | "bad" | "ok"; children: ReactNode; className?: string }) {
-  const t = { info: "border-info/30 bg-info/10", warn: "border-warn/30 bg-warn/10", bad: "border-bad/30 bg-bad/10", ok: "border-ok/30 bg-ok/10" }[tone];
-  return <div className={cn("rounded-xl border px-4 py-3 text-sm", t, className)}>{children}</div>;
+  return (
+    <Alert severity={alertSeverity[tone]} variant="outlined" className={className} sx={{ borderRadius: "12px", fontSize: 14, "& .MuiAlert-message": { width: "100%" } }}>
+      {children}
+    </Alert>
+  );
 }

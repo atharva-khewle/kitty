@@ -8,8 +8,11 @@ import { use, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { AskTreasury } from "@/components/ask-treasury";
 import { AddrLink, CopyButton, Section } from "@/components/bits";
+import { ChainSync } from "@/components/chain-sync";
 import { ClaimCard } from "@/components/claim-card";
 import { BurnDown, CostPerAttendee, EventLinkForm, TrustCard } from "@/components/extras";
+import { ClosePeriodCard } from "@/components/close-period";
+import { PolicyWhatIf } from "@/components/policy-whatif";
 import { SponsorTotalsCard, useSponsorView } from "@/components/sponsors";
 import { Badge, Button, Card, CardBody, CardHeader, EmptyState, Field, Input, Notice, Progress, Skeleton, Stat } from "@/components/ui";
 import { useApi, useAppConfig, useClubLive } from "@/lib/api";
@@ -33,6 +36,7 @@ const EVENT_LABEL: Record<string, string> = {
   approved: "Approval",
   paid: "Paid",
   rejected: "Rejected",
+  appealed: "Member appealed the flag",
   policy_updated: "Approvers changed",
   paused: "Club paused",
   unpaused: "Club resumed",
@@ -318,6 +322,7 @@ export default function DashboardPage({ params }: { params: Promise<{ clubId: st
                     viewer={{ address: me, isApprover, isAdmin }}
                     busy={busyClaim === c.id}
                     onDecide={decide}
+                    onAppealed={refresh}
                   />
                 ))}
               </div>
@@ -327,6 +332,7 @@ export default function DashboardPage({ params }: { params: Promise<{ clubId: st
 
         <aside className="space-y-6">
           <AskTreasury clubId={club.id} claims={claims} />
+          <ChainSync clubId={club.id} staff={isAdmin || isApprover} refreshKey={`${totals.paidMinor}:${claims.length}:${totals.pendingCount}`} onSynced={refresh} />
           <CostPerAttendee detail={data} />
           {isAdmin ? <EventLinkForm key={club.event?.url ?? "none"} clubId={club.id} currentUrl={club.event?.url ?? null} onSaved={refresh} /> : null}
           <Card>
@@ -361,7 +367,9 @@ export default function DashboardPage({ params }: { params: Promise<{ clubId: st
             </CardBody>
           </Card>
           <SponsorTotalsCard view={sponsors.view} />
+          {isAdmin ? <ClosePeriodCard clubId={club.id} clubPda={club.pda} chainLive={chainLive} onClosed={refresh} /> : null}
 
+          {isAdmin || isApprover ? <PolicyWhatIf clubId={club.id} policy={club.policy} /> : null}
           {isAdmin || isApprover ? (
             <Card>
               <CardHeader title="Emergency stop" subtitle={isAdmin ? "Pausing blocks new claims and all payouts." : "Approvers can pause; only the admin can resume."} />
