@@ -28,9 +28,11 @@ const here = typeof __dirname !== "undefined" ? __dirname : process.cwd();
 export const WEB_ROOT = path.resolve(here, "..", "..");
 /** repo root */
 export const REPO_ROOT = path.resolve(WEB_ROOT, "..");
-export const KEYS_DIR = path.join(REPO_ROOT, "keys", "local");
-export const ENV_LOCAL = path.join(WEB_ROOT, ".env.local");
-export const DEV_WALLETS = path.join(WEB_ROOT, ".dev-wallets.json");
+// KITTY_KEYS_DIR / KITTY_ENV_FILE let seed:devnet keep its own keys and env file (see seed-devnet.ts).
+export const KEYS_DIR = process.env.KITTY_KEYS_DIR ? path.resolve(REPO_ROOT, process.env.KITTY_KEYS_DIR) : path.join(REPO_ROOT, "keys", "local");
+export const ENV_LOCAL = process.env.KITTY_ENV_FILE ? path.resolve(WEB_ROOT, process.env.KITTY_ENV_FILE) : path.join(WEB_ROOT, ".env.local");
+// The web app serves web/.dev-wallets.json on localnet only; a devnet seed keeps its copy next to its keys.
+export const DEV_WALLETS = process.env.KITTY_KEYS_DIR ? path.join(KEYS_DIR, "dev-wallets.json") : path.join(WEB_ROOT, ".dev-wallets.json");
 
 /** Load web/.env.local into process.env (does not override variables already set in the shell). */
 export function loadEnvLocal(): void {
@@ -41,9 +43,10 @@ export function rpcUrl(): string {
   return process.env.SOLANA_RPC_URL || process.env.NEXT_PUBLIC_SOLANA_RPC_URL || "http://127.0.0.1:8899";
 }
 
-/** Hard guard: these scripts only ever talk to a validator on this machine. */
+/** Hard guard: these scripts only ever talk to a validator on this machine (or devnet, when seed:devnet opts in). */
 export function assertLocalRpc(url: string = rpcUrl()): void {
   const h = new URL(url).hostname;
+  if (isDevnetOptIn(url)) return;
   if (!(h === "127.0.0.1" || h === "localhost" || h === "::1" || h === "[::1]")) {
     throw new Error(`Refusing to run against a non-local RPC (${url}). These scripts are localnet-only.`);
   }
@@ -112,10 +115,26 @@ export async function solBalance(rpc: Rpc, addr: Address): Promise<number> {
   return Number(value) / 1e9;
 }
 
-/** Top up `addr` to at least `targetSol` using the validator's faucet (localnet only). */
+/** True only when KITTY_ALLOW_DEVNET=1 and the RPC is a devnet endpoint. Never mainnet. */
+export function isDevnetOptIn(url: string = rpcUrl()): boolean {
+  return process.env.KITTY_ALLOW_DEVNET === "1" && /devnet/i.test(url) && !/mainnet/i.test(url);
+}
+
+/** Top up `addr` to at least `targetSol` using the validator's faucet (localnet), or a transfer from KITTY_FUNDER_KEY (devnet). */
 export async function ensureSol(rpc: Rpc, addr: Address, targetSol: number): Promise<void> {
+  if (isDevnetOptIn()) targetSol *= Number(process.env.KITTY_SOL_SCALE ?? 0.02);
   const have = await solBalance(rpc, addr);
   if (have >= targetSol) return;
+  if (isDevnetOptIn()) {
+    const funderFile = process.env.KITTY_FUNDER_KEY;
+    if (!funderFile) throw new Error("seed:devnet needs KITTY_FUNDER_KEY (a funded devnet keypair file)");
+    const funder = await createKeyPairSignerFromBytes(Uint8Array.from(JSON.parse(fs.readFileSync(path.resolve(REPO_ROOT, funderFile), "utf8")) as number[]));
+    const lamports = BigInt(Math.ceil((targetSol - have) * 1e9));
+    // System program Transfer: tag 2 (u32 LE), lamports (u64 LE)
+    const ix = { programAddress: SYSTEM_PROGRAM, accounts: [signerMeta(funder, true), meta(addr, true)], data: cat(Uint8Array.of(2, 0, 0, 0), u64(lamports)) } as unknown as Instruction;
+    await sendInstructions({ rpc, payer: funder, instructions: [ix] });
+    return;
+  }
   const need = Math.ceil(targetSol - have);
   // the faucet caps a single request, so airdrop in chunks of at most 10 SOL
   for (let left = need; left > 0; left -= 10) {
