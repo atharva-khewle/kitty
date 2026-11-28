@@ -19,6 +19,12 @@ export async function applyDecision(
   wallet: string,
   action: "approve" | "reject",
   txSig: string | null,
+  /**
+   * Set only by the chain reconciler, which replays a decision the chain already holds (so `txSig` is the real signature
+   * of that transaction): `approvals` = the approver count right after THAT transaction, `paid` = whether it released the
+   * payout. Events are then tagged data.source = "chain-sync". Nothing else changes: same checks, same recording.
+   */
+  replay?: { approvals: number; paid: boolean },
 ): Promise<ClaimRow> {
   if (claim.status !== "agent_approved" && claim.status !== "agent_flagged") {
     throw new HttpError(409, `This claim is ${claim.status.replace("_", " ")}; it can't be ${action}d.`);
@@ -38,6 +44,7 @@ export async function applyDecision(
 
   // ───────────── live: sync from the chain after the approver's own transaction ─────────────
   if (live) {
+    const src = replay ? { source: "chain-sync" } : {};
     if (!txSig) throw new HttpError(400, "txSig is required: sign the transaction in your wallet first.");
     if (!(await txSucceeded(txSig))) throw new HttpError(409, "That transaction is not confirmed on the cluster.");
     invalidateChainCache();
@@ -46,19 +53,19 @@ export async function applyDecision(
     const fresh = await readClubChain(club, (club.policy_json.categories ?? []).map((c) => c.id));
     if (action === "reject") {
       if (acct.status !== "Rejected") throw new HttpError(409, "The chain does not show this claim as rejected.");
-      await store.addEvent({ club_id: club.id, claim_id: claim.id, kind: "rejected", data: { by: wallet }, tx_sig: txSig });
+      await store.addEvent({ club_id: club.id, claim_id: claim.id, kind: "rejected", data: { by: wallet, ...src }, tx_sig: txSig });
       return store.updateClaim(claim.id, { status: "rejected" });
     }
-    const count = popcount(acct.approvals);
+    const count = replay ? replay.approvals : popcount(acct.approvals);
     await store.addEvent({
       club_id: club.id,
       claim_id: claim.id,
       kind: "approved",
-      data: { approver: wallet, approvals: count, threshold: fresh?.club.threshold ?? club.policy_json.threshold },
+      data: { approver: wallet, approvals: count, threshold: fresh?.club.threshold ?? club.policy_json.threshold, ...src },
       tx_sig: txSig,
     });
-    if (acct.status === "Paid") {
-      await store.addEvent({ club_id: club.id, claim_id: claim.id, kind: "paid", data: { amount_minor: claim.amount_minor, via: "approvals" }, tx_sig: txSig });
+    if (replay ? replay.paid : acct.status === "Paid") {
+      await store.addEvent({ club_id: club.id, claim_id: claim.id, kind: "paid", data: { amount_minor: claim.amount_minor, via: "approvals", ...src }, tx_sig: txSig });
       return store.updateClaim(claim.id, { status: "paid", tx_pay: txSig });
     }
     return claim;

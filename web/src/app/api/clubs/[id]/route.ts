@@ -1,6 +1,7 @@
 import { authenticate } from "@/server/auth";
 import { buildClubDetail } from "@/server/club-view";
 import { HttpError, json, route } from "@/server/http";
+import { autoHeal } from "@/server/reconcile";
 import { getStore } from "@/server/store";
 
 export const runtime = "nodejs";
@@ -17,5 +18,7 @@ export const GET = route(async (req: Request, ctx: { params: Promise<{ id: strin
   } catch {
     wallet = null;
   }
+  // light auto-heal: reconcile with the chain in the background (throttled, never blocks or fails this request)
+  autoHeal(club);
   return json(await buildClubDetail(store, club, wallet));
 });

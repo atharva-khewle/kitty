@@ -19,6 +19,8 @@
     "close:local": "tsx scripts/check-close.ts",
     "verify:bundle": "tsx scripts/verify-bundle.ts",
     "actions:local": "tsx scripts/check-actions.ts",
+    "reconcile:local": "tsx scripts/reconcile.ts",
+    "reconcile:check": "tsx scripts/check-reconcile.ts",
     "demo:reset": "tsx scripts/demo-reset.ts",
     "demo:phone": "tsx scripts/demo-phone.ts",
     "demo:approve": "tsx scripts/demo-approve.ts"
