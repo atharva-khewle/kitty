@@ -63,6 +63,9 @@ export function Header() {
               Proof
             </Button>
           ) : null}
+          <Button component={Link} href="/market" size="small" sx={navSx}>
+            Market
+          </Button>
           {wallet.address ? (
             <Button component={Link} href="/me" size="small" sx={navSx}>
               My payouts

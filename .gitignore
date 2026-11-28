@@ -22,3 +22,4 @@ mobile/ios/
 web/.dev-wallets.json
 dist/
 .cache/gradle/
+*.bundle

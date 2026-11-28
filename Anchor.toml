@@ -5,6 +5,9 @@ skip-lint = false
 [programs.localnet]
 kitty = "3dCDekcf5PcjAxavNETX956yVPNL6RK5PRwyFEGEDxXt"
 
+[programs.devnet]
+kitty = "3dCDekcf5PcjAxavNETX956yVPNL6RK5PRwyFEGEDxXt"
+
 [provider]
 cluster = "localnet"
 wallet = "keys/deployer.json"
