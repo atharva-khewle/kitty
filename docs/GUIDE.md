@@ -173,7 +173,7 @@ Gates are from NORTH_STAR; milestones from PLAN. Slack = time before the next ha
 | EAS smoke build (CC9), M5 release APK, C8 | **Replaced by a local APK build** (`scripts/build-apk.sh`). The x86_64 APK ran on an Android 15 emulator with the Solana Mobile fake wallet, including an MWA-signed approval that paid out. The arm64 APK is built but not run on real hardware. No physical phone has been used. Seeker badge not verified |
 | C5 prod URL on Vercel, C6 clean-browser run on a live link | **Not done** (founder: keep local) |
 | Real-user run, Project Feedback Session notes | **Not done** |
-| M6 Pollar | **Not integrated.** The track is dropped unless it is integrated before freeze |
+| M6 Pollar | **Built behind a key.** Login, address, device-key sign-in and payout-address join are wired; a live login needs a Pollar test-mode key |
 | M7 polish: demo data, README, SUBMISSION, demo script | **Mostly done:** curated demo club (`demo:reset`), README, SUBMISSION and a 2:00 local demo script are updated. Demo GIF, video and web screenshots **not made** |
 | Safety video, final video, form, repo public | **Not done.** Founder items |
 

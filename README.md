@@ -142,7 +142,7 @@ flowchart LR
   subgraph External["External services"]
     CLAUDE["Claude API: extract, policy, Q and A"]
     FC["Firecrawl: scrape, parse, Alexandria FX and sanctions"]
-    POLLAR["Pollar managed wallets (planned, not wired)"]
+    POLLAR["Pollar managed wallets (wired; needs a publishable key)"]
   end
 
   DB[("Supabase: Postgres with RLS, Storage, Realtime, Auth")]
@@ -164,8 +164,7 @@ flowchart LR
   API <--> DB
   WEB -. "realtime events" .-> DB
   APP -. "realtime events" .-> DB
-  WEB -. "planned" .-> POLLAR
-  APP -. "planned" .-> POLLAR
+  WEB -. "email login, payout address" .-> POLLAR
 ```
 
 | Path | What it is |
@@ -347,9 +346,9 @@ Each track lists the product idea, the user flow and where to look in the code. 
 ### Pollar
 
 - **Product.** Members who do not use crypto sign in with email or Google and get a managed Solana wallet. They can be reimbursed without knowing anything about wallets.
-- **Planned flow.** Member signs in with Pollar. The address becomes the wallet and payout address at join. The admin approves it. Claims pay to it. Balance is read through Pollar. Transaction history comes from our own events, because Pollar's history only lists transactions sent through Pollar.
-- **Where.** `web/src/lib/pollar.ts` (the seam), `web/src/app/join/[code]/page.tsx`. `@pollar/core` and `@pollar/react` are listed in `web/package.json`.
-- **Status: not integrated.** `POLLAR_AVAILABLE` is `false`, so the join page shows "coming in this build". The track is dropped unless it is integrated. `[TBD: founder decision: integrate before freeze, or remove this track from the submission]`
+- **Flow.** On the invite page, "I don't have a wallet" opens Pollar's own login (email, Google). Kitty reads the user's Solana address from `usePollar().wallets` and makes a throwaway device key in the browser to sign in to Kitty. The join request carries `payout = <Pollar address>` and `payout_kind: "pollar"`. The admin approves it, `add_member` fixes that payout address on chain, and every claim pays to it. `/me` shows payouts from our own events, because Pollar's history only lists transactions sent through Pollar. Pollar wallets are receive-only here: the agent relays claims, so the member never signs a Solana transaction. Full design: [web/POLLAR.md](web/POLLAR.md).
+- **Where.** `web/src/lib/pollar.ts` (key check), `web/src/components/pollar-gate.tsx` and `pollar-section.tsx` (provider, login, address), `web/src/lib/device-key.ts`, `web/src/app/join/[code]/page.tsx`, `web/src/app/api/join/route.ts`, `web/src/app/me/page.tsx`. SDK `@pollar/react` and `@pollar/core` 0.12.0.
+- **Status: built, waiting for a key.** Everything is wired behind `NEXT_PUBLIC_POLLAR_PUBLISHABLE_KEY`. Without it the invite page says "Pollar not configured" and offers no fake login (checked on 28 Nov). A live Pollar login has not run yet `[TBD: live run once the founder adds a Pollar test-mode key]`. Pollar test mode maps Solana to devnet, so a payout landing in a Pollar wallet is visible in Pollar only after a devnet deploy `[TBD: pending founder go-ahead]`.
 
 ### Solana Mobile (Seeker)
 
@@ -390,7 +389,7 @@ State on 28 Nov 2026. "Real" means the code ran for real on this PC. Nothing run
 | Mobile wallet (MWA) | Connect, sign-in and sign-and-send ran on an Android 15 emulator with the Solana Mobile **fake wallet** | Not run on a physical phone or with a real wallet app (Seed Vault, Phantom, Solflare) | Stated in this README and in `mobile/README.md` |
 | Seeker badge | Code does a read-only mainnet check (`@solana-mobile/skr-genesis-token`) | **Not verified.** Needs a real Seeker wallet. Fails soft to no badge | Shown only for approvers of the club |
 | Mobile alerts | Local notifications while the app runs | No remote push (FCM) | "In-app alerts (local notifications)" |
-| Pollar | Not integrated (`POLLAR_AVAILABLE=false`) | Everything. The track is dropped unless it is integrated | Join page says "coming in this build" |
+| Pollar | Login, address read, device-key sign-in and payout-address join flow are wired | A live login needs `NEXT_PUBLIC_POLLAR_PUBLISHABLE_KEY` (not set). Payouts land on the local chain, which Pollar cannot see | Invite page says "Pollar not configured" without a key |
 | Event stats (cost per attendee) | Admin link route and Firecrawl scrape code | The demo club's 42 attendees are **mock numbers** | Labelled `mock` in the stored source |
 | Policy compiler, Ask the Treasury | Claude paths implemented | Without `ANTHROPIC_API_KEY`: a regex heuristic (`mock-heuristic`) and a mock answerer | `source: mock-heuristic` in the UI, mock answers say MOCK |
 | Trust score and burn-down | Computed on the server and shown on the dashboard | Agreement % is empty until a person decides a claim | Shown as derived, with no extra table |
