@@ -333,7 +333,7 @@ More screenshots in [docs/screenshots/](docs/screenshots/): a claim queued while
 
 **Not verified**
 
-- A physical phone. `dist/kitty-arm64-v8a.apk` (49,641,660 bytes, SHA-256 `2fdd4a7f79243f452abd00fa9e98fc49a7ff0fdab52216d4ae72329ea5b88ce6`) was built but never run on real hardware. `dist/kitty-x86_64.apk` (52,249,402 bytes, SHA-256 `67dfc8eb0fd00b528fbef6e2dad34c8d8aa649f4267f4c2b9a54f48aa8ba9d0f`) is the one that ran on the emulator. Both were built on 28 Nov from the same source, with the offline queue, deep links and the Back fix. `dist/` is git-ignored, so there is no download link yet `[TBD: APK link, pending founder go-ahead]`.
+- A physical phone. `dist/kitty-arm64-v8a.apk` (49,858,913 bytes, SHA-256 `2412c8df3aff7d8476ffc533e3cf0cf07e08f590021cc27b75a7668826efbe68`) was built but never run on real hardware. `dist/kitty-x86_64.apk` (52,466,655 bytes, SHA-256 `f38a7ddb55c1f533cbed1edba75f6459565833e0127176caee00f1a6eef7c39d`) is the emulator build. Both were built on 28 Nov from the same source, with the daily-cap program client, the black-and-gold theme, appeals and the fingerprint gate; this latest build has not been opened on the emulator yet (its screen is locked). `dist/` is git-ignored, so there is no download link yet `[TBD: APK link, pending founder go-ahead]`.
 - A real wallet app (Seed Vault, Phantom, Solflare). Only the fake wallet was used.
 - The Seeker Genesis Token badge. The code does a read-only mainnet check. It needs a real Seeker wallet and has not been verified.
 - Push notifications. FCM is not implemented. Alerts are local notifications.
