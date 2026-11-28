@@ -305,7 +305,7 @@ More screenshots in [docs/screenshots/](docs/screenshots/): the claim form (`pho
 
 **Not verified**
 
-- A physical phone. `dist/kitty-arm64-v8a.apk` (49,545,471 bytes) was built but never run on real hardware. `dist/kitty-x86_64.apk` (52,153,213 bytes) is the one that ran on the emulator. `dist/` is git-ignored, so there is no download link yet `[TBD: APK link, pending founder go-ahead]`.
+- A physical phone. `dist/kitty-arm64-v8a.apk` (49,551,348 bytes, SHA-256 `905fa74012cb4a502c5b3490bb3a90a4b3f98817a5bef45d37a852f55cc71b95`) was built but never run on real hardware. `dist/kitty-x86_64.apk` (52,159,090 bytes, SHA-256 `09da0bfa9979ba34bd9e41c29c6635be412701cb372f88df14fd7f8f1d354f34`) is the one that ran on the emulator. Both were built on 28 Nov with the Kitty icon. `dist/` is git-ignored, so there is no download link yet `[TBD: APK link, pending founder go-ahead]`.
 - A real wallet app (Seed Vault, Phantom, Solflare). Only the fake wallet was used.
 - The Seeker Genesis Token badge. The code does a read-only mainnet check. It needs a real Seeker wallet and has not been verified.
 - Push notifications. FCM is not implemented. Alerts are local notifications.
