@@ -114,7 +114,7 @@ function HighlightRing({ onDone }: { onDone: () => void }) {
       pointerEvents="none"
       style={[
         StyleSheet.absoluteFill,
-        { opacity, borderWidth: 3, borderColor: '#f59e0b', borderRadius: 16, backgroundColor: 'rgba(245,158,11,0.10)' },
+        { opacity, borderWidth: 3, borderColor: '#d4af37', borderRadius: 16, backgroundColor: 'rgba(212,175,55,0.10)' },
       ]}
     />
   )
@@ -165,12 +165,15 @@ export function Button({
         : variant === 'secondary'
           ? 'bg-gray-200 active:bg-gray-300 dark:bg-gray-800 dark:active:bg-gray-700'
           : 'bg-transparent'
+  // Gold buttons carry black text (white on gold is too faint); red ones stay white.
   const fg =
-    variant === 'primary' || variant === 'danger'
-      ? 'text-white'
-      : variant === 'secondary'
-        ? 'text-gray-900 dark:text-white'
-        : 'text-amber-600 dark:text-amber-400'
+    variant === 'primary'
+      ? 'text-gray-950'
+      : variant === 'danger'
+        ? 'text-white'
+        : variant === 'secondary'
+          ? 'text-gray-900 dark:text-white'
+          : 'text-amber-600 dark:text-amber-400'
   const off = disabled || loading
   return (
     <Pressable
@@ -180,7 +183,7 @@ export function Button({
       className={`flex-row items-center justify-center rounded-xl ${small ? 'px-3 py-2' : 'px-4 py-3.5'} ${bg} ${off ? 'opacity-50' : ''}`}
     >
       {loading ? (
-        <ActivityIndicator color={variant === 'primary' || variant === 'danger' ? '#fff' : '#d97706'} />
+        <ActivityIndicator color={variant === 'primary' ? '#0a0a0b' : variant === 'danger' ? '#fff' : '#b8912c'} />
       ) : null}
       {/* One line, always (screens give the button enough room, see the Approvals row). */}
       <Text

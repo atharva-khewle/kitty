@@ -6,24 +6,36 @@
  * @see https://github.com/codama-idl/codama
  */
 
-import { combineCodec, containsBytes, fixDecoderSize, fixEncoderSize, getAddressDecoder, getAddressEncoder, getBooleanDecoder, getBooleanEncoder, getBytesDecoder, getBytesEncoder, getConstantDecoder, getConstantEncoder, getHiddenPrefixDecoder, getHiddenPrefixEncoder, getI64Decoder, getI64Encoder, getStructDecoder, getStructEncoder, getU8Decoder, getU8Encoder, type Address, type FixedSizeCodec, type FixedSizeDecoder, type FixedSizeEncoder, type HasAddress, type ReadonlyUint8Array } from '@solana/kit';
+import { combineCodec, containsBytes, fixDecoderSize, fixEncoderSize, getAddressDecoder, getAddressEncoder, getBooleanDecoder, getBooleanEncoder, getBytesDecoder, getBytesEncoder, getConstantDecoder, getConstantEncoder, getHiddenPrefixDecoder, getHiddenPrefixEncoder, getI64Decoder, getI64Encoder, getStructDecoder, getStructEncoder, getU64Decoder, getU64Encoder, getU8Decoder, getU8Encoder, type Address, type FixedSizeCodec, type FixedSizeDecoder, type FixedSizeEncoder, type HasAddress, type ReadonlyUint8Array } from '@solana/kit';
 
 export const CLAIM_ATTESTED_EVENT_DISCRIMINATOR: ReadonlyUint8Array = new Uint8Array([220, 101, 75, 125, 149, 62, 158, 88]);
 
 export function getClaimAttestedEventDiscriminatorBytes(): ReadonlyUint8Array { return fixEncoderSize(getBytesEncoder(), 8).encode(CLAIM_ATTESTED_EVENT_DISCRIMINATOR); }
 
-export type ClaimAttestedEvent = { club: Address; claim: Address; decision: number; riskScore: number; verdictHash: ReadonlyUint8Array; autoPaid: boolean; ts: bigint;  };
+export type ClaimAttestedEvent = { club: Address; claim: Address; decision: number; riskScore: number; verdictHash: ReadonlyUint8Array; autoPaid: boolean; ts: bigint; 
+/** True when every other auto-pay guard held but the club-wide daily cap would be exceeded. */
+capBlocked: boolean; 
+/** `club.daily_auto_cap` (0 = no cap). */
+dailyAutoCap: bigint; 
+/** Auto-paid so far today, including this claim if it was auto-paid. */
+autoSpentToday: bigint;  };
 
-export type ClaimAttestedEventArgs = { club: Address | HasAddress; claim: Address | HasAddress; decision: number; riskScore: number; verdictHash: ReadonlyUint8Array; autoPaid: boolean; ts: number | bigint;  };
+export type ClaimAttestedEventArgs = { club: Address | HasAddress; claim: Address | HasAddress; decision: number; riskScore: number; verdictHash: ReadonlyUint8Array; autoPaid: boolean; ts: number | bigint; 
+/** True when every other auto-pay guard held but the club-wide daily cap would be exceeded. */
+capBlocked: boolean; 
+/** `club.daily_auto_cap` (0 = no cap). */
+dailyAutoCap: number | bigint; 
+/** Auto-paid so far today, including this claim if it was auto-paid. */
+autoSpentToday: number | bigint;  };
 
 /** Gets the encoder for {@link ClaimAttestedEventArgs} event data. */
 export function getClaimAttestedEventEncoder(): FixedSizeEncoder<ClaimAttestedEventArgs> {
-    return getHiddenPrefixEncoder(getStructEncoder([['club', getAddressEncoder()], ['claim', getAddressEncoder()], ['decision', getU8Encoder()], ['riskScore', getU8Encoder()], ['verdictHash', fixEncoderSize(getBytesEncoder(), 32)], ['autoPaid', getBooleanEncoder()], ['ts', getI64Encoder()]]), [getConstantEncoder(CLAIM_ATTESTED_EVENT_DISCRIMINATOR)]);
+    return getHiddenPrefixEncoder(getStructEncoder([['club', getAddressEncoder()], ['claim', getAddressEncoder()], ['decision', getU8Encoder()], ['riskScore', getU8Encoder()], ['verdictHash', fixEncoderSize(getBytesEncoder(), 32)], ['autoPaid', getBooleanEncoder()], ['ts', getI64Encoder()], ['capBlocked', getBooleanEncoder()], ['dailyAutoCap', getU64Encoder()], ['autoSpentToday', getU64Encoder()]]), [getConstantEncoder(CLAIM_ATTESTED_EVENT_DISCRIMINATOR)]);
 }
 
 /** Gets the decoder for {@link ClaimAttestedEvent} event data. */
 export function getClaimAttestedEventDecoder(): FixedSizeDecoder<ClaimAttestedEvent> {
-    return getHiddenPrefixDecoder(getStructDecoder([['club', getAddressDecoder()], ['claim', getAddressDecoder()], ['decision', getU8Decoder()], ['riskScore', getU8Decoder()], ['verdictHash', fixDecoderSize(getBytesDecoder(), 32)], ['autoPaid', getBooleanDecoder()], ['ts', getI64Decoder()]]), [getConstantDecoder(CLAIM_ATTESTED_EVENT_DISCRIMINATOR)]);
+    return getHiddenPrefixDecoder(getStructDecoder([['club', getAddressDecoder()], ['claim', getAddressDecoder()], ['decision', getU8Decoder()], ['riskScore', getU8Decoder()], ['verdictHash', fixDecoderSize(getBytesDecoder(), 32)], ['autoPaid', getBooleanDecoder()], ['ts', getI64Decoder()], ['capBlocked', getBooleanDecoder()], ['dailyAutoCap', getU64Decoder()], ['autoSpentToday', getU64Decoder()]]), [getConstantDecoder(CLAIM_ATTESTED_EVENT_DISCRIMINATOR)]);
 }
 
 /** Gets the codec for {@link ClaimAttestedEvent} event data. */

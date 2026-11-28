@@ -164,6 +164,9 @@ function clubBytes(clubId: bigint) {
     str('Robotics Club'),
     Uint8Array.of(254), // bump
     Uint8Array.of(253), // vault_bump
+    u64(0), // daily_auto_cap (0 = no cap)
+    u64(0), // auto_day (i64)
+    u64(0), // auto_spent_today
   )
 }
 

@@ -97,12 +97,17 @@ export function statusLabel(c: Pick<PublicClaim, "status" | "approved_by"> & { f
   return STATUS[c.status].label;
 }
 
-export function StatusChip({ claim, threshold }: { claim: Pick<PublicClaim, "status" | "approved_by" | "simulated"> & { failure?: PublicClaim["failure"] }; threshold?: number }) {
+export function StatusChip({ claim, threshold }: { claim: Pick<PublicClaim, "status" | "approved_by" | "simulated" | "cap_blocked"> & { failure?: PublicClaim["failure"] }; threshold?: number }) {
   // a transaction that failed on a live chain is an error, not "neutral"
   const s = claim.status === "failed" && claim.failure?.stage === "chain" ? { label: "Failed on-chain", tone: "bad" as Tone } : STATUS[claim.status];
   return (
     <span className="inline-flex flex-wrap items-center gap-1">
       <Badge tone={s.tone}>{statusLabel(claim, threshold)}</Badge>
+      {claim.cap_blocked && claim.status === "agent_approved" ? (
+        <Badge tone="warn" title="The agent approved it, but the club-wide daily auto-pay cap was already used up today.">
+          Waiting: daily auto-pay cap reached
+        </Badge>
+      ) : null}
       {claim.simulated && claim.status !== "failed" ? (
         <Badge tone="warn" title="No on-chain transaction backs this claim: chain steps were simulated.">
           simulated

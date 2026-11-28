@@ -15,6 +15,8 @@ interface Body {
   action?: string;
   txSig?: string;
   amountMinor?: number;
+  /** set_daily_cap only: the new club-wide daily auto-pay ceiling in USDC base units (0 = off) */
+  capMinor?: number;
   /** deposit only: the sponsor tag the client put in the transaction's memo (the server re-reads it from the chain) */
   sponsor?: { name?: unknown; earmark?: unknown } | null;
 }
@@ -29,7 +31,7 @@ function depositData(amountMinor: number, from: string, simulated: boolean, tag:
 }
 
 /**
- * Record club-level actions the browser wallet already performed on-chain (pause / unpause / deposit).
+ * Record club-level actions the browser wallet already performed on-chain (pause / unpause / deposit / set_daily_cap).
  * Live: verified against the chain (tx confirmed + Club account state). Simulated: applied to the store and labelled.
  */
 export const POST = route(async (req: Request, ctx: { params: Promise<{ id: string }> }) => {
@@ -62,6 +64,20 @@ export const POST = route(async (req: Request, ctx: { params: Promise<{ id: stri
       }
       await store.addEvent({ club_id: club.id, kind: pausing ? "paused" : "unpaused", data: { by: caller.wallet, simulated: !live }, tx_sig: txSig });
       return json({ paused: pausing, simulated: !live });
+    }
+    case "set_daily_cap": {
+      if (!isAdmin) throw new HttpError(403, "Only the admin can change the daily auto-pay cap");
+      const cap = int(body.capMinor, "capMinor", { min: 0, max: 1_000_000_000_000_000 });
+      if (live) {
+        if (!txSig || !(await txSucceeded(txSig))) throw new HttpError(409, "Transaction not confirmed");
+        invalidateChainCache();
+        const chain = await readClubChain(club, []);
+        if (!chain || chain.club.dailyAutoCap !== cap) throw new HttpError(409, "The chain does not show the expected daily cap");
+      } else {
+        await store.updateClubPolicy(club.id, { ...club.policy_json, dailyAutoCapMinor: cap });
+      }
+      await store.addEvent({ club_id: club.id, kind: "daily_cap_set", data: { by: caller.wallet, cap_minor: cap, simulated: !live }, tx_sig: txSig });
+      return json({ dailyAutoCapMinor: cap, simulated: !live });
     }
     case "deposit": {
       const amount = int(body.amountMinor, "amountMinor", { min: 1, max: 1_000_000_000_000_000 });

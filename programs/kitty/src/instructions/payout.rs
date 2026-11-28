@@ -1,4 +1,5 @@
 use anchor_lang::prelude::*;
+use anchor_spl::associated_token::{self, AssociatedToken, Create};
 use anchor_spl::token_interface::{self, Mint, TokenAccount, TokenInterface, TransferChecked};
 
 use crate::errors::KittyError;
@@ -12,8 +13,14 @@ pub struct Payout<'a, 'info> {
     pub budget: &'a mut Account<'info, Budget>,
     pub mint: &'a InterfaceAccount<'info, Mint>,
     pub vault: &'a InterfaceAccount<'info, TokenAccount>,
-    pub payee_ata: &'a InterfaceAccount<'info, TokenAccount>,
+    /// Unchecked: the account constraint pinned its address to the payee's ATA.
+    pub payee_ata: &'a UncheckedAccount<'info>,
+    pub payee: &'a UncheckedAccount<'info>,
+    /// Whoever pays the rent if the payee's token account has to be created.
+    pub payer: AccountInfo<'info>,
     pub token_program: &'a Interface<'info, TokenInterface>,
+    pub associated_token_program: &'a Program<'info, AssociatedToken>,
+    pub system_program: &'a Program<'info, System>,
 }
 
 impl Payout<'_, '_> {
@@ -32,7 +39,11 @@ impl Payout<'_, '_> {
             mint,
             vault,
             payee_ata,
+            payee,
+            payer,
             token_program,
+            associated_token_program,
+            system_program,
         } = self;
         let now = Clock::get()?.unix_timestamp;
         let amount = claim.amount;
@@ -47,6 +58,26 @@ impl Payout<'_, '_> {
             .total_paid
             .checked_add(amount)
             .ok_or(KittyError::MathOverflow)?;
+
+        // The payee's token account is created only now, when money actually moves.
+        associated_token::create_idempotent(CpiContext::new(
+            associated_token_program.key(),
+            Create {
+                payer,
+                associated_token: payee_ata.to_account_info(),
+                authority: payee.to_account_info(),
+                mint: mint.to_account_info(),
+                system_program: system_program.to_account_info(),
+                token_program: token_program.to_account_info(),
+            },
+        ))?;
+        {
+            // Token and Token-2022 accounts share the prefix layout: mint (0..32), owner (32..64).
+            let data = payee_ata.try_borrow_data()?;
+            require!(data.len() >= 165, KittyError::Unauthorized);
+            require!(data[0..32] == mint.key().to_bytes(), KittyError::WrongMint);
+            require!(data[32..64] == claim.payee.to_bytes(), KittyError::Unauthorized);
+        }
 
         let club_id = club.club_id.to_le_bytes();
         let bump = [club.bump];

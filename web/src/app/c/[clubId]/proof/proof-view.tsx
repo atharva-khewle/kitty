@@ -277,6 +277,11 @@ export function ProofView({ clubId, initialSponsors }: { clubId: string; initial
               <p>
                 Auto-pay up to <strong className="text-fg">{formatUsdc(club.policy.autoPayLimitMinor)} USDC</strong> when the agent approves.
               </p>
+              {(club.policy.dailyAutoCapMinor ?? 0) > 0 ? (
+                <p data-testid="daily-cap-line">
+                  Without a human, at most <strong className="text-fg">{formatUsdc(club.policy.dailyAutoCapMinor ?? 0)} USDC</strong> can leave per day.
+                </p>
+              ) : null}
               <p>
                 Everything else needs <strong className="text-fg">{club.policy.threshold} of {club.policy.approvers.length}</strong> approvers.
               </p>

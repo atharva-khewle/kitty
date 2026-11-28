@@ -21,6 +21,10 @@ export interface PolicyJson {
   homeCurrency?: string;
   /** mirror of the on-chain pause flag; authoritative only in simulated mode */
   paused?: boolean;
+  /** Club-wide ceiling (USDC base units) on what the agent can auto-pay per UTC day; 0/undefined = no cap. Mirrors Club.daily_auto_cap. */
+  dailyAutoCapMinor?: number;
+  /** Auto-paid so far on the current UTC day (on-chain value, rolled to today); only set when the chain is live. */
+  autoSpentTodayMinor?: number;
 }
 
 /** Event page headline numbers (agent extractEventStats). source "mock" = simulated numbers, no Firecrawl key. */
@@ -155,6 +159,8 @@ export interface PublicClaim {
   created_at: string;
   /** approver wallets that approved (from the chain bitmap when live, otherwise from events) */
   approved_by: string[];
+  /** true when the agent approved but the club-wide daily auto-pay cap kept it from paying: it waits for approvers */
+  cap_blocked?: boolean;
   /** true when no on-chain transaction backs this claim (chain steps were simulated) */
   simulated: boolean;
   /** set when status is "failed": where it failed ("chain" = the relayer's on-chain transaction) and why */

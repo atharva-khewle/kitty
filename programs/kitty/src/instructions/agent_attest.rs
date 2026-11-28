@@ -1,5 +1,5 @@
 use anchor_lang::prelude::*;
-use anchor_spl::associated_token::AssociatedToken;
+use anchor_spl::associated_token::{get_associated_token_address_with_program_id, AssociatedToken};
 use anchor_spl::token_interface::{Mint, TokenAccount, TokenInterface};
 
 use super::payout::Payout;
@@ -12,7 +12,7 @@ pub const DECISION_FLAG: u8 = 1;
 
 #[derive(Accounts)]
 pub struct AgentAttest<'info> {
-    /// Must be `club.agent`. Pays rent for the payee token account if it is missing.
+    /// Must be `club.agent`. Pays rent for the payee token account only when this call pays the claim.
     #[account(mut)]
     pub agent: Signer<'info>,
     #[account(
@@ -43,14 +43,15 @@ pub struct AgentAttest<'info> {
     /// CHECK: only used as the ATA authority; pinned to the payee fixed at submission.
     #[account(address = claim.payee @ KittyError::Unauthorized)]
     pub payee: UncheckedAccount<'info>,
+    /// CHECK: must be the payee's associated token account for the club mint. It is created
+    /// (idempotently, rent paid by the signer) only when the claim is actually paid.
     #[account(
-        init_if_needed,
-        payer = agent,
-        associated_token::mint = mint,
-        associated_token::authority = payee,
-        associated_token::token_program = token_program
+        mut,
+        address = get_associated_token_address_with_program_id(
+            &payee.key(), &mint.key(), &token_program.key()
+        )
     )]
-    pub payee_ata: Box<InterfaceAccount<'info, TokenAccount>>,
+    pub payee_ata: UncheckedAccount<'info>,
     pub token_program: Interface<'info, TokenInterface>,
     pub associated_token_program: Program<'info, AssociatedToken>,
     pub system_program: Program<'info, System>,
@@ -87,11 +88,18 @@ pub fn handler(
 
     // Auto-pay only when every guard holds; otherwise the claim waits for humans
     // (a lack of funds also just defers, so attesting never fails because of it).
-    let auto_pay = approve
+    let base_ok = approve
         && a.claim.amount <= a.club.auto_pay_limit
         && !a.club.paused
         && a.vault.amount >= a.claim.amount
         && a.budget.has_room(a.claim.amount, ts)?;
+    // Club-wide daily ceiling on agent-only payouts; exceeding it just waits for humans.
+    let cap_ok = !base_ok || a.club.auto_has_room(a.claim.amount, ts)?;
+    let auto_pay = base_ok && cap_ok;
+    if auto_pay {
+        a.club.record_auto_spend(a.claim.amount, ts)?;
+    }
+    let (_, spent_today) = a.club.auto_rolled(ts);
 
     emit!(ClaimAttested {
         club: a.club.key(),
@@ -101,6 +109,9 @@ pub fn handler(
         verdict_hash,
         auto_paid: auto_pay,
         ts,
+        cap_blocked: base_ok && !cap_ok,
+        daily_auto_cap: a.club.daily_auto_cap,
+        auto_spent_today: spent_today,
     });
 
     if auto_pay {
@@ -111,7 +122,11 @@ pub fn handler(
             mint: &a.mint,
             vault: &a.vault,
             payee_ata: &a.payee_ata,
+            payee: &a.payee,
+            payer: a.agent.to_account_info(),
             token_program: &a.token_program,
+            associated_token_program: &a.associated_token_program,
+            system_program: &a.system_program,
         }
         .execute(true)?;
     }

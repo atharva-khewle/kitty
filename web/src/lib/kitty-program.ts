@@ -34,8 +34,8 @@ import {
   findReceiptSeenPda as genFindReceiptSeenPda,
   findVaultPda as genFindVaultPda,
   getAddMemberInstructionAsync as genAddMember,
-  getAgentAttestInstructionAsync as genAgentAttest,
-  getApproveClaimInstructionAsync as genApproveClaim,
+  getAgentAttestInstruction as genAgentAttest,
+  getApproveClaimInstruction as genApproveClaim,
   getBudgetDecoder,
   getClaimDecoder,
   getClubDecoder,
@@ -47,6 +47,7 @@ import {
   getSetMemberActiveInstruction as genSetMemberActive,
   getSetPausedInstruction as genSetPaused,
   getSetPolicyInstruction as genSetPolicy,
+  getSetDailyAutoCapInstruction as genSetDailyAutoCap,
   getSubmitClaimInstructionAsync as genSubmitClaim,
 } from "@/generated/kitty/src/generated";
 import { PROGRAM_ID } from "./config";
@@ -116,6 +117,11 @@ export interface ClubAccount {
   approverEpoch: number;
   autoPayLimit: number;
   paused: boolean;
+  /** Club-wide daily auto-pay ceiling in base units; 0 = no cap. */
+  dailyAutoCap: number;
+  /** Unix day index (unix_timestamp / 86400) that autoSpentToday belongs to. */
+  autoDay: number;
+  autoSpentToday: number;
   claimCount: number;
   memberCount: number;
   totalDeposited: number;
@@ -180,6 +186,9 @@ export async function decodeClub(bytes: Uint8Array): Promise<ClubAccount> {
     approverEpoch: c.approverEpoch,
     autoPayLimit: n(c.autoPayLimit),
     paused: c.paused,
+    dailyAutoCap: n(c.dailyAutoCap),
+    autoDay: n(c.autoDay),
+    autoSpentToday: n(c.autoSpentToday),
     claimCount: n(c.claimCount),
     memberCount: c.memberCount,
     totalDeposited: n(c.totalDeposited),
@@ -485,4 +494,20 @@ export async function getSetPolicyInstructionAsync(i: SetPolicyInput): Promise<I
     },
     cfg(i.programId),
   );
+}
+
+export interface SetDailyAutoCapInput {
+  admin: TransactionSigner;
+  club: Address;
+  /** Base units per unix day; 0 = no cap. */
+  cap: number | bigint;
+  programId?: string;
+}
+export async function getSetDailyAutoCapInstructionAsync(i: SetDailyAutoCapInput): Promise<Instruction> {
+  return genSetDailyAutoCap({ admin: i.admin, club: i.club, cap: i.cap }, cfg(i.programId));
+}
+
+/** Auto-paid so far on the current unix day (the on-chain counter counts as 0 once the day has rolled). */
+export function autoSpentToday(club: Pick<ClubAccount, "autoDay" | "autoSpentToday">, nowSec: number = Math.floor(Date.now() / 1000)): number {
+  return club.autoDay === Math.floor(nowSec / 86_400) ? club.autoSpentToday : 0;
 }

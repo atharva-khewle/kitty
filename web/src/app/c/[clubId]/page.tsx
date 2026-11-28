@@ -16,7 +16,7 @@ import { PolicyWhatIf } from "@/components/policy-whatif";
 import { SponsorTotalsCard, useSponsorView } from "@/components/sponsors";
 import { Badge, Button, Card, CardBody, CardHeader, EmptyState, Field, Input, Notice, Progress, Skeleton, Stat } from "@/components/ui";
 import { useApi, useAppConfig, useClubLive } from "@/lib/api";
-import { addMemberOnchain, approveClaimOnchain, depositOnchain, rejectClaimOnchain, setPausedOnchain } from "@/lib/club-actions";
+import { addMemberOnchain, approveClaimOnchain, depositOnchain, rejectClaimOnchain, setDailyAutoCapOnchain, setPausedOnchain } from "@/lib/club-actions";
 import { describeTxError } from "@/lib/kitty-errors";
 import { checkSponsorName, SPONSOR_NAME_MAX } from "@/lib/sponsors";
 import type { EventRow, PublicClaim } from "@/lib/types";
@@ -40,6 +40,7 @@ const EVENT_LABEL: Record<string, string> = {
   policy_updated: "Approvers changed",
   paused: "Club paused",
   unpaused: "Club resumed",
+  daily_cap_set: "Daily auto-pay cap changed",
   error: "Error",
 };
 
@@ -56,6 +57,8 @@ function eventLine(e: EventRow): string {
       return `${String(d.approvals ?? "?")} of ${String(d.threshold ?? "?")} approvals`;
     case "step":
       return `${String(d.key)} ${String(d.status)}`;
+    case "daily_cap_set":
+      return Number(d.cap_minor ?? 0) > 0 ? `Agent can auto-pay at most ${formatUsdc(Number(d.cap_minor))} USDC per day` : "Daily auto-pay cap turned off";
     case "budget_set":
       return `${String(d.name)}: cap ${formatUsdc(Number(d.cap_minor ?? 0))} USDC`;
     default:
@@ -75,6 +78,7 @@ export default function DashboardPage({ params }: { params: Promise<{ clubId: st
   const [busyClaim, setBusyClaim] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [deposit, setDeposit] = useState("");
+  const [capInput, setCapInput] = useState("");
   const [sponsorName, setSponsorName] = useState("");
   const [earmark, setEarmark] = useState<number[]>([]);
   const [newMember, setNewMember] = useState({ wallet: "", payout: "", name: "" });
@@ -127,6 +131,29 @@ export default function DashboardPage({ params }: { params: Promise<{ clubId: st
       await api.post(`/api/clubs/${club.id}/action`, { action: pausing ? "pause" : "unpause", txSig });
       await refresh();
       toast.success(pausing ? "Club paused: no payouts until resumed" : "Club resumed");
+    } catch (e) {
+      toast.error(describeTxError(e));
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  async function saveDailyCap() {
+    if (!club) return;
+    const raw = capInput.trim();
+    const capMinor = raw === "0" ? 0 : parseUsdc(raw);
+    if (capMinor === null) return toast.error("Enter a USDC amount like 100, or 0 to turn the cap off");
+    setBusyAction("cap");
+    try {
+      let txSig: string | undefined;
+      if (chainLive) {
+        const signer = await requireSigner();
+        txSig = await setDailyAutoCapOnchain({ signer: signer!, club: club.pda!, capMinor });
+      }
+      await api.post(`/api/clubs/${club.id}/action`, { action: "set_daily_cap", capMinor, txSig });
+      await refresh();
+      setCapInput("");
+      toast.success(capMinor > 0 ? `Daily auto-pay cap set to ${formatUsdc(capMinor)} USDC` : "Daily auto-pay cap turned off");
     } catch (e) {
       toast.error(describeTxError(e));
     } finally {
@@ -216,6 +243,11 @@ export default function DashboardPage({ params }: { params: Promise<{ clubId: st
             <span>
               Auto-pay up to {formatUsdc(club.policy.autoPayLimitMinor)} USDC · {club.policy.threshold} of {club.policy.approvers.length} approvers for the rest
             </span>
+            {(club.policy.dailyAutoCapMinor ?? 0) > 0 ? (
+              <span data-testid="auto-today">
+                Auto-paid today {formatUsdc(club.policy.autoSpentTodayMinor ?? 0)} of {formatUsdc(club.policy.dailyAutoCapMinor ?? 0)} USDC
+              </span>
+            ) : null}
             {club.pda ? <AddrLink addr={club.pda} label="club account" /> : <Badge tone="warn">no on-chain account (simulated)</Badge>}
             <span className="inline-flex items-center gap-1 text-xs">
               <Radio className={`size-3 ${live.mode === "realtime" ? "text-ok" : "text-muted"}`} aria-hidden />
@@ -369,6 +401,22 @@ export default function DashboardPage({ params }: { params: Promise<{ clubId: st
           <SponsorTotalsCard view={sponsors.view} />
           {isAdmin ? <ClosePeriodCard clubId={club.id} clubPda={club.pda} chainLive={chainLive} onClosed={refresh} /> : null}
 
+          {isAdmin ? (
+            <Card>
+              <CardHeader
+                title="Daily auto-pay cap"
+                subtitle={`Most the agent can pay out without a human per day (UTC). ${(club.policy.dailyAutoCapMinor ?? 0) > 0 ? `Now ${formatUsdc(club.policy.dailyAutoCapMinor ?? 0)} USDC.` : "Now off."}`}
+              />
+              <CardBody className="space-y-3">
+                <Field label="Cap (USDC, 0 = off)">
+                  <Input inputMode="decimal" value={capInput} onChange={(e) => setCapInput(e.target.value)} placeholder="100" />
+                </Field>
+                <Button className="w-full" onClick={saveDailyCap} loading={busyAction === "cap"} disabled={!wallet.address || !capInput.trim()}>
+                  Set daily cap
+                </Button>
+              </CardBody>
+            </Card>
+          ) : null}
           {isAdmin || isApprover ? <PolicyWhatIf clubId={club.id} policy={club.policy} /> : null}
           {isAdmin || isApprover ? (
             <Card>

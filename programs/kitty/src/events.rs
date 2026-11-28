@@ -75,6 +75,12 @@ pub struct ClaimAttested {
     pub verdict_hash: [u8; 32],
     pub auto_paid: bool,
     pub ts: i64,
+    /// True when every other auto-pay guard held but the club-wide daily cap would be exceeded.
+    pub cap_blocked: bool,
+    /// `club.daily_auto_cap` (0 = no cap).
+    pub daily_auto_cap: u64,
+    /// Auto-paid so far today, including this claim if it was auto-paid.
+    pub auto_spent_today: u64,
 }
 
 #[event]
@@ -123,6 +129,14 @@ pub struct PolicyUpdated {
 pub struct PauseSet {
     pub club: Pubkey,
     pub paused: bool,
+    pub by: Pubkey,
+    pub ts: i64,
+}
+
+#[event]
+pub struct DailyAutoCapSet {
+    pub club: Pubkey,
+    pub cap: u64,
     pub by: Pubkey,
     pub ts: i64,
 }

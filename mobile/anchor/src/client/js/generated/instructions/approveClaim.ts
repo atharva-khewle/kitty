@@ -6,8 +6,8 @@
  * @see https://github.com/codama-idl/codama
  */
 
-import { combineCodec, fixDecoderSize, fixEncoderSize, getAddressEncoder, getBytesDecoder, getBytesEncoder, getProgramDerivedAddress, getStructDecoder, getStructEncoder, SOLANA_ERROR__PROGRAM_CLIENTS__INSUFFICIENT_ACCOUNT_METAS, SolanaError, transformEncoder, type AccountMeta, type AccountSignerMeta, type Address, type FixedSizeCodec, type FixedSizeDecoder, type FixedSizeEncoder, type Instruction, type InstructionWithAccounts, type InstructionWithData, type ReadonlyAccount, type ReadonlyUint8Array, type WritableAccount, type WritableSignerAccount } from '@solana/kit';
-import { getAccountMetaFactory, getAddressFromResolvedInstructionAccount, type InstructionAccountInput, type InstructionAccountInputAddress, type InstructionSignerInput, type ResolvedInstructionAccount, type ResolvedInstructionAccountMeta } from '@solana/kit/program-client-core';
+import { combineCodec, fixDecoderSize, fixEncoderSize, getBytesDecoder, getBytesEncoder, getStructDecoder, getStructEncoder, SOLANA_ERROR__PROGRAM_CLIENTS__INSUFFICIENT_ACCOUNT_METAS, SolanaError, transformEncoder, type AccountMeta, type AccountSignerMeta, type Address, type FixedSizeCodec, type FixedSizeDecoder, type FixedSizeEncoder, type Instruction, type InstructionWithAccounts, type InstructionWithData, type ReadonlyAccount, type ReadonlyUint8Array, type WritableAccount, type WritableSignerAccount } from '@solana/kit';
+import { getAccountMetaFactory, type InstructionAccountInput, type InstructionAccountInputAddress, type InstructionSignerInput, type ResolvedInstructionAccount, type ResolvedInstructionAccountMeta } from '@solana/kit/program-client-core';
 import { KITTY_PROGRAM_ADDRESS } from '../programs';
 
 export const APPROVE_CLAIM_DISCRIMINATOR: ReadonlyUint8Array = new Uint8Array([74, 228, 211, 63, 140, 255, 69, 210]);
@@ -33,53 +33,8 @@ export function getApproveClaimInstructionDataCodec(): FixedSizeCodec<ApproveCla
     return combineCodec(getApproveClaimInstructionDataEncoder(), getApproveClaimInstructionDataDecoder());
 }
 
-export type ApproveClaimAsyncInput<TAccountApprover extends InstructionSignerInput = InstructionSignerInput, TAccountClub extends InstructionAccountInput = InstructionAccountInput, TAccountClaim extends InstructionAccountInput = InstructionAccountInput, TAccountBudget extends InstructionAccountInput = InstructionAccountInput, TAccountMint extends InstructionAccountInput = InstructionAccountInput, TAccountVault extends InstructionAccountInput = InstructionAccountInput, TAccountPayee extends InstructionAccountInput = InstructionAccountInput, TAccountPayeeAta extends InstructionAccountInput = InstructionAccountInput, TAccountTokenProgram extends InstructionAccountInput = InstructionAccountInput, TAccountAssociatedTokenProgram extends InstructionAccountInput = InstructionAccountInput, TAccountSystemProgram extends InstructionAccountInput = InstructionAccountInput> =  {
-  /** Must be listed in `club.approvers`. Pays rent for the payee token account if missing. */
-approver: TAccountApprover;
-club: TAccountClub;
-claim: TAccountClaim;
-budget: TAccountBudget;
-mint: TAccountMint;
-vault: TAccountVault;
-payee: TAccountPayee;
-payeeAta?: TAccountPayeeAta;
-tokenProgram?: TAccountTokenProgram;
-associatedTokenProgram?: TAccountAssociatedTokenProgram;
-systemProgram?: TAccountSystemProgram;
-}
-
-export async function getApproveClaimInstructionAsync<TAccountApprover extends InstructionSignerInput, TAccountClub extends InstructionAccountInput, TAccountClaim extends InstructionAccountInput, TAccountBudget extends InstructionAccountInput, TAccountMint extends InstructionAccountInput, TAccountVault extends InstructionAccountInput, TAccountPayee extends InstructionAccountInput, TAccountPayeeAta extends InstructionAccountInput, TAccountTokenProgram extends InstructionAccountInput, TAccountAssociatedTokenProgram extends InstructionAccountInput, TAccountSystemProgram extends InstructionAccountInput, TProgramAddress extends Address = typeof KITTY_PROGRAM_ADDRESS>(input: ApproveClaimAsyncInput<TAccountApprover, TAccountClub, TAccountClaim, TAccountBudget, TAccountMint, TAccountVault, TAccountPayee, TAccountPayeeAta, TAccountTokenProgram, TAccountAssociatedTokenProgram, TAccountSystemProgram>, config?: { programAddress?: TProgramAddress | { readonly address: TProgramAddress } } ): Promise<ApproveClaimInstruction<TProgramAddress, ResolvedInstructionAccountMeta<TAccountApprover, InstructionAccountInputAddress<TAccountApprover>>, ResolvedInstructionAccountMeta<TAccountClub, InstructionAccountInputAddress<TAccountClub>>, ResolvedInstructionAccountMeta<TAccountClaim, InstructionAccountInputAddress<TAccountClaim>>, ResolvedInstructionAccountMeta<TAccountBudget, InstructionAccountInputAddress<TAccountBudget>>, ResolvedInstructionAccountMeta<TAccountMint, InstructionAccountInputAddress<TAccountMint>>, ResolvedInstructionAccountMeta<TAccountVault, InstructionAccountInputAddress<TAccountVault>>, ResolvedInstructionAccountMeta<TAccountPayee, InstructionAccountInputAddress<TAccountPayee>>, ResolvedInstructionAccountMeta<TAccountPayeeAta, InstructionAccountInputAddress<TAccountPayeeAta>>, ResolvedInstructionAccountMeta<TAccountTokenProgram, InstructionAccountInputAddress<TAccountTokenProgram>>, ResolvedInstructionAccountMeta<TAccountAssociatedTokenProgram, InstructionAccountInputAddress<TAccountAssociatedTokenProgram>>, ResolvedInstructionAccountMeta<TAccountSystemProgram, InstructionAccountInputAddress<TAccountSystemProgram>>>> {
-  // Program address.
-const programAddressInput = config?.programAddress ?? KITTY_PROGRAM_ADDRESS;
-const programAddress = typeof programAddressInput === 'string' ? programAddressInput : programAddressInput.address;
-
-// Account meta helper.
-const getAccountMeta = getAccountMetaFactory(programAddress, 'programId');
-
- // Original accounts.
-const originalAccounts = { approver: { value: input.approver ?? null, isSigner: true, isWritable: true }, club: { value: input.club ?? null, isSigner: false, isWritable: true }, claim: { value: input.claim ?? null, isSigner: false, isWritable: true }, budget: { value: input.budget ?? null, isSigner: false, isWritable: true }, mint: { value: input.mint ?? null, isSigner: false, isWritable: false }, vault: { value: input.vault ?? null, isSigner: false, isWritable: true }, payee: { value: input.payee ?? null, isSigner: false, isWritable: false }, payeeAta: { value: input.payeeAta ?? null, isSigner: false, isWritable: true }, tokenProgram: { value: input.tokenProgram ?? null, isSigner: false, isWritable: false }, associatedTokenProgram: { value: input.associatedTokenProgram ?? null, isSigner: false, isWritable: false }, systemProgram: { value: input.systemProgram ?? null, isSigner: false, isWritable: false } }
-const accounts = originalAccounts as Record<keyof typeof originalAccounts, ResolvedInstructionAccount>;
-
-
-// Resolve default values.
-if (!accounts.tokenProgram.value) {
-accounts.tokenProgram.value = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA" as Address<"TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA">;
-}
-if (!accounts.payeeAta.value) {
-accounts.payeeAta.value = await getProgramDerivedAddress({ programAddress: "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL" as Address<"ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL">, seeds: [getAddressEncoder().encode(getAddressFromResolvedInstructionAccount("payee", accounts.payee.value)), getAddressEncoder().encode(getAddressFromResolvedInstructionAccount("tokenProgram", accounts.tokenProgram.value)), getAddressEncoder().encode(getAddressFromResolvedInstructionAccount("mint", accounts.mint.value))] });
-}
-if (!accounts.associatedTokenProgram.value) {
-accounts.associatedTokenProgram.value = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL" as Address<"ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL">;
-}
-if (!accounts.systemProgram.value) {
-accounts.systemProgram.value = "11111111111111111111111111111111" as Address<"11111111111111111111111111111111">;
-}
-
-return Object.freeze({ accounts: [getAccountMeta("approver", accounts.approver), getAccountMeta("club", accounts.club), getAccountMeta("claim", accounts.claim), getAccountMeta("budget", accounts.budget), getAccountMeta("mint", accounts.mint), getAccountMeta("vault", accounts.vault), getAccountMeta("payee", accounts.payee), getAccountMeta("payeeAta", accounts.payeeAta), getAccountMeta("tokenProgram", accounts.tokenProgram), getAccountMeta("associatedTokenProgram", accounts.associatedTokenProgram), getAccountMeta("systemProgram", accounts.systemProgram)], data: getApproveClaimInstructionDataEncoder().encode({}), programAddress } as ApproveClaimInstruction<TProgramAddress, ResolvedInstructionAccountMeta<TAccountApprover, InstructionAccountInputAddress<TAccountApprover>>, ResolvedInstructionAccountMeta<TAccountClub, InstructionAccountInputAddress<TAccountClub>>, ResolvedInstructionAccountMeta<TAccountClaim, InstructionAccountInputAddress<TAccountClaim>>, ResolvedInstructionAccountMeta<TAccountBudget, InstructionAccountInputAddress<TAccountBudget>>, ResolvedInstructionAccountMeta<TAccountMint, InstructionAccountInputAddress<TAccountMint>>, ResolvedInstructionAccountMeta<TAccountVault, InstructionAccountInputAddress<TAccountVault>>, ResolvedInstructionAccountMeta<TAccountPayee, InstructionAccountInputAddress<TAccountPayee>>, ResolvedInstructionAccountMeta<TAccountPayeeAta, InstructionAccountInputAddress<TAccountPayeeAta>>, ResolvedInstructionAccountMeta<TAccountTokenProgram, InstructionAccountInputAddress<TAccountTokenProgram>>, ResolvedInstructionAccountMeta<TAccountAssociatedTokenProgram, InstructionAccountInputAddress<TAccountAssociatedTokenProgram>>, ResolvedInstructionAccountMeta<TAccountSystemProgram, InstructionAccountInputAddress<TAccountSystemProgram>>>);
-}
-
 export type ApproveClaimInput<TAccountApprover extends InstructionSignerInput = InstructionSignerInput, TAccountClub extends InstructionAccountInput = InstructionAccountInput, TAccountClaim extends InstructionAccountInput = InstructionAccountInput, TAccountBudget extends InstructionAccountInput = InstructionAccountInput, TAccountMint extends InstructionAccountInput = InstructionAccountInput, TAccountVault extends InstructionAccountInput = InstructionAccountInput, TAccountPayee extends InstructionAccountInput = InstructionAccountInput, TAccountPayeeAta extends InstructionAccountInput = InstructionAccountInput, TAccountTokenProgram extends InstructionAccountInput = InstructionAccountInput, TAccountAssociatedTokenProgram extends InstructionAccountInput = InstructionAccountInput, TAccountSystemProgram extends InstructionAccountInput = InstructionAccountInput> =  {
-  /** Must be listed in `club.approvers`. Pays rent for the payee token account if missing. */
+  /** Must be listed in `club.approvers`. Pays rent for the payee token account only when this call pays the claim. */
 approver: TAccountApprover;
 club: TAccountClub;
 claim: TAccountClaim;
@@ -87,6 +42,7 @@ budget: TAccountBudget;
 mint: TAccountMint;
 vault: TAccountVault;
 payee: TAccountPayee;
+/** (idempotently, rent paid by the signer) only when the claim is actually paid. */
 payeeAta: TAccountPayeeAta;
 tokenProgram?: TAccountTokenProgram;
 associatedTokenProgram?: TAccountAssociatedTokenProgram;
@@ -122,7 +78,7 @@ return Object.freeze({ accounts: [getAccountMeta("approver", accounts.approver),
 
 export type ParsedApproveClaimInstruction<TProgram extends string = typeof KITTY_PROGRAM_ADDRESS, TAccountMetas extends readonly AccountMeta[] = readonly AccountMeta[]> = { programAddress: Address<TProgram>;
 accounts: {
-/** Must be listed in `club.approvers`. Pays rent for the payee token account if missing. */
+/** Must be listed in `club.approvers`. Pays rent for the payee token account only when this call pays the claim. */
 approver: TAccountMetas[0];
 club: TAccountMetas[1];
 claim: TAccountMetas[2];
@@ -130,6 +86,7 @@ budget: TAccountMetas[3];
 mint: TAccountMetas[4];
 vault: TAccountMetas[5];
 payee: TAccountMetas[6];
+/** (idempotently, rent paid by the signer) only when the claim is actually paid. */
 payeeAta: TAccountMetas[7];
 tokenProgram: TAccountMetas[8];
 associatedTokenProgram: TAccountMetas[9];

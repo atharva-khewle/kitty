@@ -189,7 +189,7 @@ export async function runClaimFlow(store: Store, req: ClaimRequest, emit: (l: St
           status,
         });
         queueEvent("claim_submitted", { onchain_claim_id: relayed.onchainClaimId }, txSig);
-        queueEvent("attested", { decision: verdict.decision, risk_score: verdict.risk_score, verdict_hash: result.verdictHash }, txSig);
+        queueEvent("attested", { decision: verdict.decision, risk_score: verdict.risk_score, verdict_hash: result.verdictHash, ...(relayed.capBlocked ? { cap_blocked: true } : {}) }, txSig);
         if (status === "paid") queueEvent("paid", { amount_minor: req.amountMinor, via: "auto" }, txSig);
         outcome = status === "paid" ? "paid" : "awaiting_approvals";
         simulated = false;
@@ -207,14 +207,25 @@ export async function runClaimFlow(store: Store, req: ClaimRequest, emit: (l: St
       // Off-chain mirror of the program's auto-pay rule: approve AND amount <= limit AND not paused AND budget room.
       const cat = (policy.categories ?? []).find((c) => c.id === req.categoryId);
       const room = cat ? derivedSpent(club, claims, cat.id, cat.periodSecs) + req.amountMinor <= cat.capMinor : false;
-      const auto = verdict.decision === "approve" && req.amountMinor <= policy.autoPayLimitMinor && room && !duplicate;
+      const dailyCap = policy.dailyAutoCapMinor ?? 0;
+      let capOk = true;
+      if (dailyCap > 0) {
+        const today = new Date().toISOString().slice(0, 10);
+        const spentToday = (await store.listEvents(club.id, 500))
+          .filter((e) => e.kind === "paid" && e.data.via === "auto" && String(e.created_at).slice(0, 10) === today)
+          .reduce((a, e) => a + (typeof e.data.amount_minor === "number" ? e.data.amount_minor : 0), 0);
+        capOk = spentToday + req.amountMinor <= dailyCap;
+      }
+      const base = verdict.decision === "approve" && req.amountMinor <= policy.autoPayLimitMinor && room && !duplicate;
+      const capBlocked = base && !capOk;
+      const auto = base && capOk;
       if (duplicate) {
         status = "rejected";
         outcome = "rejected_duplicate";
         queueEvent("rejected", { by: "agent", reason: "DUPLICATE_RECEIPT", simulated: true });
       } else {
         status = auto ? "paid" : verdict.decision === "approve" ? "agent_approved" : "agent_flagged";
-        queueEvent("attested", { decision: verdict.decision, risk_score: verdict.risk_score, verdict_hash: result.verdictHash, simulated: true });
+        queueEvent("attested", { decision: verdict.decision, risk_score: verdict.risk_score, verdict_hash: result.verdictHash, simulated: true, ...(capBlocked ? { cap_blocked: true } : {}) });
         if (auto) queueEvent("paid", { amount_minor: req.amountMinor, via: "auto", simulated: true });
         outcome = auto ? "paid" : "awaiting_approvals";
       }

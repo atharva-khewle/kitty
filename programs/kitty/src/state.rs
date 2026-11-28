@@ -5,6 +5,7 @@ use crate::errors::KittyError;
 pub const MAX_APPROVERS: usize = 5;
 pub const MAX_CLUB_NAME: usize = 32;
 pub const MAX_BUDGET_NAME: usize = 24;
+pub const SECS_PER_DAY: i64 = 86_400;
 
 pub const CLUB_SEED: &[u8] = b"club";
 pub const VAULT_SEED: &[u8] = b"vault";
@@ -41,9 +42,43 @@ pub struct Club {
     pub name: String,
     pub bump: u8,
     pub vault_bump: u8,
+    /// Club-wide ceiling on what the agent may auto-pay per UTC day. 0 = no cap (default).
+    pub daily_auto_cap: u64,
+    /// Unix day index (`unix_timestamp / 86_400`) that `auto_spent_today` belongs to.
+    pub auto_day: i64,
+    /// Auto-paid so far on `auto_day`. Human `approve_claim` payouts never count.
+    pub auto_spent_today: u64,
 }
 
 impl Club {
+    /// `(day, spent)` of the auto-pay counter as it would be at `now`, rolling the day lazily.
+    pub fn auto_rolled(&self, now: i64) -> (i64, u64) {
+        let day = now.div_euclid(SECS_PER_DAY);
+        if self.auto_day == day {
+            (day, self.auto_spent_today)
+        } else {
+            (day, 0)
+        }
+    }
+
+    /// Would auto-paying `amount` at `now` stay within the daily cap? Does not mutate.
+    pub fn auto_has_room(&self, amount: u64, now: i64) -> Result<bool> {
+        if self.daily_auto_cap == 0 {
+            return Ok(true);
+        }
+        let (_, spent) = self.auto_rolled(now);
+        let total = spent.checked_add(amount).ok_or(KittyError::MathOverflow)?;
+        Ok(total <= self.daily_auto_cap)
+    }
+
+    /// Roll the day if needed and count an auto-payment of `amount`.
+    pub fn record_auto_spend(&mut self, amount: u64, now: i64) -> Result<()> {
+        let (day, spent) = self.auto_rolled(now);
+        self.auto_spent_today = spent.checked_add(amount).ok_or(KittyError::MathOverflow)?;
+        self.auto_day = day;
+        Ok(())
+    }
+
     /// Shared by `init_club` and `set_policy`.
     pub fn validate_policy(approvers: &[Pubkey], threshold: u8) -> Result<()> {
         require!(
@@ -234,6 +269,55 @@ mod tests {
         assert!(b.has_room(u64::MAX, 0).is_err());
         let mut b = budget(10, 0, i64::MAX - 1, 10);
         assert!(b.roll(0).is_err()); // period_start + period_secs overflows
+    }
+
+    fn club() -> Club {
+        Club {
+            club_id: 0,
+            admin: Pubkey::default(),
+            agent: Pubkey::default(),
+            mint: Pubkey::default(),
+            vault: Pubkey::default(),
+            approvers: vec![],
+            threshold: 1,
+            approver_epoch: 0,
+            auto_pay_limit: 0,
+            paused: false,
+            claim_count: 0,
+            member_count: 0,
+            total_deposited: 0,
+            total_paid: 0,
+            name: String::new(),
+            bump: 0,
+            vault_bump: 0,
+            daily_auto_cap: 100,
+            auto_day: 10,
+            auto_spent_today: 60,
+        }
+    }
+
+    #[test]
+    fn daily_auto_cap_rolls_by_day_and_zero_means_no_cap() {
+        let mut c = club();
+        let d10 = 10 * SECS_PER_DAY;
+        assert!(c.auto_has_room(40, d10 + 5).unwrap());
+        assert!(!c.auto_has_room(41, d10 + 5).unwrap());
+        assert!(c.auto_has_room(100, d10 + SECS_PER_DAY).unwrap()); // next day: counts as 0
+        assert_eq!((c.auto_day, c.auto_spent_today), (10, 60)); // no mutation
+        c.record_auto_spend(30, d10 + 5).unwrap();
+        assert_eq!((c.auto_day, c.auto_spent_today), (10, 90));
+        c.record_auto_spend(7, d10 + SECS_PER_DAY * 3).unwrap();
+        assert_eq!((c.auto_day, c.auto_spent_today), (13, 7));
+        c.daily_auto_cap = 0;
+        assert!(c.auto_has_room(u64::MAX, d10).unwrap());
+    }
+
+    #[test]
+    fn daily_auto_cap_overflow_is_an_error() {
+        let mut c = club();
+        c.auto_spent_today = u64::MAX;
+        assert!(c.auto_has_room(1, 10 * SECS_PER_DAY).is_err());
+        assert!(c.record_auto_spend(1, 10 * SECS_PER_DAY).is_err());
     }
 
     #[test]

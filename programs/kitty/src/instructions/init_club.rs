@@ -64,6 +64,9 @@ pub fn handler(
     club.name = name;
     club.bump = ctx.bumps.club;
     club.vault_bump = ctx.bumps.vault;
+    club.daily_auto_cap = 0;
+    club.auto_day = 0;
+    club.auto_spent_today = 0;
 
     emit!(ClubCreated {
         club: club.key(),

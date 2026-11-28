@@ -16,6 +16,7 @@ import {
 } from "@solana/kit";
 import { hexToBytes } from "@/lib/canonical";
 import {
+  autoSpentToday,
   decodeBudget,
   fetchMaybeClaim,
   fetchMaybeClub,
@@ -180,6 +181,8 @@ export interface RelayResult {
   claimPda: string;
   onchainClaimId: number;
   claim: ClaimAccount | null;
+  /** the agent approved a claim within the per-claim limit, but the club's daily auto-pay cap was already used up */
+  capBlocked: boolean;
 }
 
 /** ONE transaction: submit_claim (agent = submitter, so the member needs no SOL) + agent_attest (auto-pays if rules allow). */
@@ -235,7 +238,12 @@ export async function relayClaim(i: RelayInput): Promise<RelayResult> {
     try {
       const { signature } = await sendInstructions({ rpc, payer: agent, instructions: [submit, attest], onPhase: i.onPhase });
       invalidateChainCache();
-      return { signature, claimPda, onchainClaimId: claimId, claim: await fetchMaybeClaim(rpc, claimPda) };
+      const capBlocked =
+        i.decision === "approve" &&
+        clubAcct.dailyAutoCap > 0 &&
+        i.amountMinor <= clubAcct.autoPayLimit &&
+        autoSpentToday(clubAcct) + i.amountMinor > clubAcct.dailyAutoCap;
+      return { signature, claimPda, onchainClaimId: claimId, claim: await fetchMaybeClaim(rpc, claimPda), capBlocked };
     } catch (e) {
       lastErr = e;
       // two claims racing for the same claim_id: re-read claim_count and retry once

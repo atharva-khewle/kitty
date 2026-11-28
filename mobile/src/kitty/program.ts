@@ -40,7 +40,7 @@ import {
   findClubPda as generatedFindClubPda,
   findMemberPda as generatedFindMemberPda,
   findVaultPda as generatedFindVaultPda,
-  getApproveClaimInstructionAsync,
+  getApproveClaimInstruction,
   getBudgetDecoder,
   getClaimDecoder,
   getClubDecoder,
@@ -278,7 +278,7 @@ export async function buildApproveClaimInstruction(
   const tokenProgram = await tokenProgramOf(rpc, club.mint)
   const payeeAta = await findAssociatedTokenAddress(claim.payee, club.mint, tokenProgram)
 
-  return getApproveClaimInstructionAsync(
+  return getApproveClaimInstruction(
     {
       approver,
       club: clubAddress,

@@ -12,6 +12,7 @@ import {
   getInitClubInstructionAsync,
   getRejectClaimInstructionAsync,
   getSetBudgetInstructionAsync,
+  getSetDailyAutoCapInstructionAsync,
   getSetPausedInstructionAsync,
 } from "./kitty-program";
 import { encodeSponsorMemo, memoInstruction } from "./sponsor-memo";
@@ -109,6 +110,11 @@ export async function depositOnchain(a: {
 
 export async function setPausedOnchain(a: { signer: TransactionSigner; club: string; paused: boolean }): Promise<string> {
   const ix = await getSetPausedInstructionAsync({ signer: a.signer, club: address(a.club), paused: a.paused });
+  return (await sendInstructions({ rpc: createRpc(), payer: a.signer, instructions: [ix] })).signature;
+}
+
+export async function setDailyAutoCapOnchain(a: { signer: TransactionSigner; club: string; capMinor: number }): Promise<string> {
+  const ix = await getSetDailyAutoCapInstructionAsync({ admin: a.signer, club: address(a.club), cap: a.capMinor });
   return (await sendInstructions({ rpc: createRpc(), payer: a.signer, instructions: [ix] })).signature;
 }
 

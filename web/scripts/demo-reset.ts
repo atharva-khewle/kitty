@@ -8,6 +8,7 @@
  *   3. seed                              npm run seed:local                 (keys, test USDC, demo club; no deposit: see 4)
  *   4. two sponsor-tagged deposits       "Campus Tech Fund" 1,000 USDC (general) and "Alumni Circle" 500 USDC (earmarked to
  *      Food), FICTIONAL sponsors; each is one transaction [deposit + SPL Memo `kitty:sponsor:v1:{...}`], recorded via the API
+ *   4b. a club-wide daily auto-pay cap of 100 USDC (set_daily_auto_cap, signed by the admin), so a stolen agent key is bounded
  *   5. a curated set of claims for "Dev3pack Build Station — Demo", filed through the REAL API
  *   6. event page numbers for the club   (mock event, 42 attendees) so cost-per-attendee shows
  *
@@ -21,9 +22,10 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { BASE, clubDetail, fixtureBytes, http, loadActors, pubs, submitClaim, withNoise, type Json } from "./lib/api";
+import { BASE, clubDetail, fixtureBytes, http, loadActors, pubs, signers, submitClaim, withNoise, type Json } from "./lib/api";
+import { getSetDailyAutoCapInstructionAsync } from "@/lib/kitty-program";
 import { address } from "@solana/kit";
-import { REPO_ROOT, WEB_ROOT, createRpc, loadEnvLocal, fmtUsdc, programIdFromIdl, rpcUrl, sleep, usdc, type Role } from "./lib/local";
+import { REPO_ROOT, WEB_ROOT, createRpc, sendInstructions, loadEnvLocal, fmtUsdc, programIdFromIdl, rpcUrl, sleep, usdc, type Role } from "./lib/local";
 import { printPhoneSetup, setupPhoneApprover } from "./lib/phone";
 import { depositTagged } from "./lib/sponsors";
 
@@ -82,6 +84,7 @@ interface Planned {
   expect: { status: string; outcome: string; reason?: string };
 }
 
+const DEMO_DAILY_CAP_USDC = 100;
 const FOOD = 0;
 const VENUE = 1;
 const PRINTING = 2;
@@ -169,6 +172,17 @@ async function main() {
     }
   }
 
+  // ── 4b. the club-wide daily auto-pay cap (the three small demo auto-pays total 30.40 USDC, well under it) ──
+  step("4b", `daily auto-pay cap: ${DEMO_DAILY_CAP_USDC} USDC per day (without a human, at most this much can leave)`);
+  {
+    const capMinor = Number(usdc(DEMO_DAILY_CAP_USDC));
+    const ix = await getSetDailyAutoCapInstructionAsync({ admin: signers.admin, club: address(club!.pda!), cap: capMinor, programId: programIdFromIdl() });
+    const sig = (await sendInstructions({ rpc: createRpc(rpcUrl()), payer: signers.admin, instructions: [ix] })).signature;
+    const r = await http("POST", `/api/clubs/${club!.id}/action`, "admin", { action: "set_daily_cap", capMinor, txSig: sig });
+    if (r.status !== 200) fail(`recording the daily cap: HTTP ${r.status} ${r.text.slice(0, 300)}`);
+    console.log(`  ok   cap ${DEMO_DAILY_CAP_USDC} USDC/day  tx ${sig.slice(0, 10)}…`);
+  }
+
   // ── 5. curated claims through the real API ───────────────────────────────
   step(5, "file the curated claims for the demo club");
   const filed: { p: Planned; id: string; sig: string | null; reasons: string[]; risk: number }[] = [];
@@ -215,6 +229,7 @@ async function main() {
   console.log(`invite code ${inviteCode}      join link: ${BASE}/join/${inviteCode}`);
   console.log(`open        ${BASE}/c/${club!.id}     proof: ${BASE}/c/${club!.id}/proof`);
   console.log(`vault       ${fmtUsdc(d.totals.vaultMinor)} USDC (deposited ${fmtUsdc(d.totals.depositedMinor)}, paid out ${fmtUsdc(spent)})  event: 42 attendees`);
+  console.log(`daily cap   ${fmtUsdc(d.club.policy.dailyAutoCapMinor ?? 0)} USDC/day, auto-paid today ${fmtUsdc(d.club.policy.autoSpentTodayMinor ?? 0)}`);
   console.log(`claims      ${d.claims.length}: ${d.claims.filter((c) => c.status === "paid").length} paid, ${d.claims.filter((c) => c.status === "agent_approved" || c.status === "agent_flagged").length} pending/flagged, ${d.claims.filter((c) => c.status === "rejected").length} rejected`);
   console.log(`PENDING     ${venue.p.label}: claim ${venue.id}, 0 of 2 approvals. Approvers: approver1 ${pubs.approver1}, approver2 ${pubs.approver2}`);
   console.log(`            approve it live: web (wallet menu > Local dev wallet > approver1, then approver2) or the phone app`);

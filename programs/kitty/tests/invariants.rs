@@ -11,6 +11,8 @@
 //!  7. A duplicate receipt fingerprint fails on-chain, across clubs.
 //!  8. Non-members, inactive members and wrong submitters cannot submit.
 //!  9. An approver cannot approve a claim filed for themselves.
+//! 10. A stolen agent key moves at most the club-wide daily cap per day without a human; the
+//!     payee's token account is created only when a claim is paid.
 
 mod common;
 
@@ -36,7 +38,7 @@ fn inv1_agent_cannot_redirect_a_payout() {
     // Naming the real payee but another owner's token account fails too.
     err_anchor(
         e.attest_with(Agent, id, APPROVE, 0, payee, thief_ata),
-        ErrorCode::ConstraintTokenOwner,
+        ErrorCode::ConstraintAddress,
     );
 
     assert_eq!(e.claim(id).status, ClaimStatus::Submitted);
@@ -280,7 +282,7 @@ fn inv6_payee_is_fixed_when_the_claim_is_filed() {
     );
     err_anchor(
         e.approve_with(A1, 0, payee, thief_ata),
-        ErrorCode::ConstraintTokenOwner,
+        ErrorCode::ConstraintAddress,
     );
     assert_eq!(
         (e.vault_balance(), e.balance(&thief_ata)),
@@ -419,4 +421,226 @@ fn inv9_an_approver_cannot_approve_their_own_claim() {
     ok(e.approve(Alice, 1));
     ok(e.approve(A0, 1));
     assert_eq!(e.claim(1).status, ClaimStatus::Paid);
+}
+
+// ---- 10. daily auto-pay cap and lazy payee token account --------------------------------------------
+
+const DAY: i64 = 86_400;
+
+#[test]
+fn a_stolen_agent_key_moves_at_most_the_daily_cap_per_day() {
+    let mut e = Env::with_club(); // 50 USDC per-claim limit, 500 USDC budget
+    ok(e.set_daily_auto_cap(Admin, 60 * USDC));
+    let alice = e.pk(Alice);
+    for i in 0..4u8 {
+        ok(e.submit(Agent, alice, 20 * USDC, CAT, h(10 + i)));
+    }
+    let mut capped = vec![];
+    for i in 0..4u64 {
+        let meta = ok(e.attest(Agent, i, APPROVE, 0));
+        capped.push(events::<kitty::events::ClaimAttested>(&meta).remove(0));
+    }
+    // Three fit in the cap; the fourth simply waits, with no error.
+    for i in 0..3 {
+        assert_eq!(e.claim(i).status, ClaimStatus::Paid);
+        assert!(capped[i as usize].auto_paid && !capped[i as usize].cap_blocked);
+    }
+    assert_eq!(e.claim(3).status, ClaimStatus::AgentApproved);
+    assert!(!capped[3].auto_paid && capped[3].cap_blocked);
+    assert_eq!(
+        (capped[3].daily_auto_cap, capped[3].auto_spent_today),
+        (60 * USDC, 60 * USDC)
+    );
+    assert_eq!(e.payout_balance(), 60 * USDC);
+    let c = e.club();
+    assert_eq!(
+        (c.auto_spent_today, c.auto_day),
+        (60 * USDC, T0 / DAY)
+    );
+
+    // A human can still approve and pay it; that neither counts toward nor is blocked by the cap.
+    ok(e.approve(A0, 3));
+    ok(e.approve(A1, 3));
+    assert_eq!(e.claim(3).status, ClaimStatus::Paid);
+    assert_eq!(e.payout_balance(), 80 * USDC);
+    assert_eq!(e.club().auto_spent_today, 60 * USDC);
+
+    // Same day, still capped.
+    ok(e.submit(Agent, alice, 1 * USDC, CAT, h(20)));
+    ok(e.attest(Agent, 4, APPROVE, 0));
+    assert_eq!(e.claim(4).status, ClaimStatus::AgentApproved);
+
+    // The next day the counter is virtually reset and the agent can auto-pay again.
+    e.warp_to(T0 + DAY);
+    ok(e.submit(Agent, alice, 50 * USDC, CAT, h(21))); // id 5
+    let meta = ok(e.attest(Agent, 5, APPROVE, 0));
+    assert_eq!(e.claim(5).status, ClaimStatus::Paid);
+    let c = e.club();
+    assert_eq!((c.auto_day, c.auto_spent_today), (T0 / DAY + 1, 50 * USDC));
+    assert_eq!(
+        events::<kitty::events::ClaimAttested>(&meta)[0].auto_spent_today,
+        50 * USDC
+    );
+    // 50 + 20 > 60: waits again.
+    ok(e.submit(Agent, alice, 20 * USDC, CAT, h(22)));
+    ok(e.attest(Agent, 6, APPROVE, 0));
+    assert_eq!(e.claim(6).status, ClaimStatus::AgentApproved);
+}
+
+#[test]
+fn daily_cap_zero_means_no_cap() {
+    let mut e = Env::with_club();
+    assert_eq!(e.club().daily_auto_cap, 0); // default
+    let alice = e.pk(Alice);
+    for i in 0..10u8 {
+        ok(e.submit(Agent, alice, 50 * USDC, CAT, h(30 + i)));
+        ok(e.attest(Agent, i as u64, APPROVE, 0));
+        assert_eq!(e.claim(i as u64).status, ClaimStatus::Paid);
+    }
+    assert_eq!(e.payout_balance(), 500 * USDC);
+    assert_eq!(e.club().auto_spent_today, 500 * USDC); // still tracked
+
+    // Setting a cap below today's spend blocks further auto-pay; setting it back to 0 lifts it.
+    ok(e.set_budget(Admin, CAT, "Events", 1_000 * USDC, 0));
+    ok(e.set_daily_auto_cap(Admin, 100 * USDC));
+    ok(e.submit(Agent, alice, 5 * USDC, CAT, h(50)));
+    ok(e.attest(Agent, 10, APPROVE, 0));
+    assert_eq!(e.claim(10).status, ClaimStatus::AgentApproved);
+    ok(e.set_daily_auto_cap(Admin, 0));
+    ok(e.submit(Agent, alice, 5 * USDC, CAT, h(51)));
+    ok(e.attest(Agent, 11, APPROVE, 0));
+    assert_eq!(e.claim(11).status, ClaimStatus::Paid);
+}
+
+#[test]
+fn only_admin_sets_the_daily_cap() {
+    let mut e = Env::with_club();
+    for who in [Agent, A0, Alice, Outsider, Sponsor] {
+        err(e.set_daily_auto_cap(who, 5 * USDC), KittyError::Unauthorized);
+    }
+    assert_eq!(e.club().daily_auto_cap, 0);
+    let meta = ok(e.set_daily_auto_cap(Admin, 5 * USDC));
+    assert_eq!(e.club().daily_auto_cap, 5 * USDC);
+    let ev = events::<kitty::events::DailyAutoCapSet>(&meta);
+    assert_eq!((ev.len(), ev[0].cap, ev[0].by), (1, 5 * USDC, e.pk(Admin)));
+}
+
+#[test]
+fn daily_cap_overflow_is_an_error() {
+    let mut e = Env::with_club();
+    ok(e.set_daily_auto_cap(Admin, u64::MAX));
+    let today = e.now() / DAY;
+    e.poke_club(|c| {
+        c.auto_day = today;
+        c.auto_spent_today = u64::MAX - 5;
+    });
+    let id = e.submit_ok(10 * USDC, h(1));
+    err(e.attest(Agent, id, APPROVE, 0), KittyError::MathOverflow);
+    // Nothing moved and the claim is untouched (the whole transaction failed).
+    assert_eq!(e.claim(id).status, ClaimStatus::Submitted);
+    assert_eq!(e.payout_balance(), 0);
+    // Humans are unaffected by the broken counter.
+    ok(e.approve(A0, id));
+    ok(e.approve(A1, id));
+    assert_eq!(e.claim(id).status, ClaimStatus::Paid);
+}
+
+#[test]
+fn a_flagged_attest_does_not_create_the_payee_token_account() {
+    let mut e = Env::with_club();
+    let id = e.submit_ok(20 * USDC, h(1));
+    let ata = e.ata(&e.pk(AlicePayout));
+    assert!(!e.exists(&ata));
+    let before = e.lamports(&e.pk(Agent));
+    ok(e.attest(Agent, id, FLAG, 90));
+    assert!(!e.exists(&ata));
+    assert_eq!(before - e.lamports(&e.pk(Agent)), 5_000); // the fee, no rent
+    // An approved-but-too-big claim does not create it either.
+    let big = e.submit_ok(200 * USDC, h(2));
+    ok(e.attest(Agent, big, APPROVE, 0));
+    ok(e.approve(A0, big));
+    assert!(!e.exists(&ata));
+}
+
+#[test]
+fn auto_pay_creates_the_payee_ata() {
+    let mut e = Env::with_club();
+    let id = e.submit_ok(20 * USDC, h(1));
+    let ata = e.ata(&e.pk(AlicePayout));
+    assert!(!e.exists(&ata));
+    let before = e.lamports(&e.pk(Agent));
+    ok(e.attest(Agent, id, APPROVE, 0));
+    assert!(e.exists(&ata));
+    assert_eq!(e.token_authority(&ata), e.pk(AlicePayout));
+    assert_eq!(e.balance(&ata), 20 * USDC);
+    // The agent paid the fee plus the account's rent.
+    assert!(before - e.lamports(&e.pk(Agent)) > 5_000);
+    // A second payout reuses the existing account (idempotent create).
+    let second = e.submit_ok(5 * USDC, h(2));
+    let before = e.lamports(&e.pk(Agent));
+    ok(e.attest(Agent, second, APPROVE, 0));
+    assert_eq!(before - e.lamports(&e.pk(Agent)), 5_000);
+    assert_eq!(e.balance(&ata), 25 * USDC);
+}
+
+#[test]
+fn approval_payout_creates_the_payee_ata_once() {
+    let mut e = Env::with_club();
+    let id = e.submit_ok(200 * USDC, h(1));
+    let ata = e.ata(&e.pk(AlicePayout));
+    // Below threshold: nothing is created and the approver pays only the fee.
+    let before = e.lamports(&e.pk(A0));
+    ok(e.approve(A0, id));
+    assert!(!e.exists(&ata));
+    assert_eq!(before - e.lamports(&e.pk(A0)), 5_000);
+    // The paying approval creates it, rent paid by that approver.
+    let before = e.lamports(&e.pk(A1));
+    ok(e.approve(A1, id));
+    assert!(e.exists(&ata));
+    assert_eq!(e.token_authority(&ata), e.pk(AlicePayout));
+    assert_eq!(e.balance(&ata), 200 * USDC);
+    assert!(before - e.lamports(&e.pk(A1)) > 5_000);
+    // The next payout finds it and only costs the fee.
+    let next = e.submit_ok(100 * USDC, h(2));
+    ok(e.approve(A0, next));
+    let before = e.lamports(&e.pk(A1));
+    ok(e.approve(A1, next));
+    assert_eq!(before - e.lamports(&e.pk(A1)), 5_000);
+    assert_eq!(e.balance(&ata), 300 * USDC);
+}
+
+#[test]
+fn a_wrong_payee_token_account_is_rejected() {
+    let mut e = Env::with_club();
+    let payee = e.pk(AlicePayout);
+    let thief = e.pk(Outsider);
+    let thief_ata = e.ata(&thief);
+    let (other_mint, _) = e.other_mint();
+    let wrong_mint_ata = anchor_spl::associated_token::get_associated_token_address_with_program_id(
+        &payee,
+        &other_mint,
+        &e.token_program,
+    );
+    let vault = e.vault();
+    let id = e.submit_ok(20 * USDC, h(1));
+    for bad in [thief_ata, wrong_mint_ata, vault, payee] {
+        err_anchor(
+            e.attest_with(Agent, id, APPROVE, 0, payee, bad),
+            ErrorCode::ConstraintAddress,
+        );
+        // Also rejected on a flag (the account is validated even when nothing is paid).
+        err_anchor(
+            e.attest_with(Agent, id, FLAG, 0, payee, bad),
+            ErrorCode::ConstraintAddress,
+        );
+    }
+    let big = e.submit_ok(200 * USDC, h(2));
+    for bad in [thief_ata, wrong_mint_ata] {
+        err_anchor(
+            e.approve_with(A0, big, payee, bad),
+            ErrorCode::ConstraintAddress,
+        );
+    }
+    assert!(!e.exists(&thief_ata) && !e.exists(&wrong_mint_ata));
+    assert_eq!((e.claim(id).status, e.vault_balance()), (ClaimStatus::Submitted, 1_000 * USDC));
 }

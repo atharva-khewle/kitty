@@ -6,7 +6,9 @@
 //! test reads like the scenario it checks.
 #![allow(dead_code, clippy::result_large_err)]
 
-use anchor_lang::{prelude::Pubkey, AccountDeserialize, Event, InstructionData, ToAccountMetas};
+use anchor_lang::{
+    prelude::Pubkey, AccountDeserialize, AccountSerialize, Event, InstructionData, ToAccountMetas,
+};
 use anchor_spl::associated_token::get_associated_token_address_with_program_id;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use kitty::{accounts, errors::KittyError, instruction, state::*};
@@ -571,6 +573,33 @@ impl Env {
             },
         );
         send(&mut self.svm, ix, &self.keys[who as usize])
+    }
+
+    pub fn set_daily_auto_cap(&mut self, who: Who, cap: u64) -> TxResult {
+        let ix = build(
+            accounts::SetDailyAutoCap {
+                admin: self.pk(who),
+                club: self.club_key(),
+            },
+            instruction::SetDailyAutoCap { cap },
+        );
+        send(&mut self.svm, ix, &self.keys[who as usize])
+    }
+
+    /// Rewrite the Club account directly (to reach states that are impractical to build up).
+    pub fn poke_club(&mut self, f: impl FnOnce(&mut Club)) {
+        let key = self.club_key();
+        let mut club = self.club();
+        f(&mut club);
+        let mut acc = self.svm.get_account(&addr(&key)).unwrap();
+        let mut data = Vec::new();
+        club.try_serialize(&mut data).unwrap();
+        acc.data[..data.len()].copy_from_slice(&data);
+        self.svm.set_account(addr(&key), acc).unwrap();
+    }
+
+    pub fn lamports(&self, key: &Pubkey) -> u64 {
+        self.svm.get_balance(&addr(key)).unwrap_or(0)
     }
 
     pub fn set_paused(&mut self, who: Who, paused: bool) -> TxResult {

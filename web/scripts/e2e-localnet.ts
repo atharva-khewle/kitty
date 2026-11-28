@@ -15,7 +15,7 @@
  * Nothing leaves this machine.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { address, type Address } from "@solana/kit";
+import { address, generateKeyPairSigner, type Address } from "@solana/kit";
 import { canonicalJson as agentCanonical } from "@kitty/agent/canonical";
 import { explorerTx } from "@/lib/explorer";
 import { describeTxError } from "@/lib/kitty-errors";
@@ -33,6 +33,7 @@ import {
   getInitClubInstructionAsync,
   getRejectClaimInstructionAsync,
   getSetBudgetInstructionAsync,
+  getSetDailyAutoCapInstructionAsync,
   getSetMemberActiveInstructionAsync,
   getSetPausedInstructionAsync,
   getSetPolicyInstructionAsync,
@@ -40,6 +41,9 @@ import {
   fetchMaybeMember,
   findMemberPda,
   popcount,
+  autoSpentToday,
+  findAta,
+  TOKEN_PROGRAM,
 } from "@/lib/kitty-program";
 import type { PublicClaim } from "@/lib/types";
 import { BASE, clubDetail, fixtureBytes, http, loadActors, mirrored, pubs, sha256, signers, submitClaim, withNoise } from "./lib/api";
@@ -591,6 +595,88 @@ async function main() {
       assert(club.totalPaid >= paidByClaims, "chain total_paid is below the paid app claims");
       return `${verified.length} claims verified; club paid ${fmtUsdc(club.totalPaid)}, vault ${fmtUsdc(d.totals.vaultMinor)}`;
     });
+    // ── (n) club-wide daily auto-pay cap ─────────────────────────────────────────────────────
+    // The UTC-day rollover (counter resets the next day) cannot be exercised here: the validator clock is the wall clock.
+    // It is covered by the LiteSVM tests (a_stolen_agent_key_moves_at_most_the_daily_cap_per_day).
+    // The clean fixtures are small receipts (each claim must be <= its receipt total), so the cap is "what is already
+    // counted today + 29.50 USDC" and the claims are 4.00 + 10.50 + 15.00 (all auto-paid, exactly using the cap) + 5.00 (waits).
+    await db.from("claims").update({ phash: null }).like("note", "e2e:%");
+    await check("n", "daily auto-pay cap: 3 clean claims auto-pay and use up the cap (read-out X/X); the 4th waits with the cap reason; approver1+approver2 pay it (humans are not capped)", async () => {
+      const spent0 = autoSpentToday((await fetchMaybeClub(rpc, clubPda))!);
+      const cap = spent0 + Number(usdc(29.5));
+      const setIx = await getSetDailyAutoCapInstructionAsync({ admin: signers.admin, club: clubPda, cap, programId });
+      const setSig = (await sendInstructions({ rpc, payer: signers.admin, instructions: [setIx] })).signature;
+      const rec = await http("POST", `/api/clubs/${dbId}/action`, "admin", { action: "set_daily_cap", capMinor: cap, txSig: setSig });
+      assert(rec.status === 200, `/action set_daily_cap -> ${rec.status} ${rec.text.slice(0, 200)}`);
+      const forbidden = await http("POST", `/api/clubs/${dbId}/action`, "approver1", { action: "set_daily_cap", capMinor: 0, txSig: setSig });
+      eq(forbidden.status, 403, "a non-admin cannot record a cap change");
+      const d0 = await clubDetail(dbId);
+      eq(d0.club.policy.dailyAutoCapMinor, cap, "policy.dailyAutoCapMinor via API");
+
+      // a member of their own (member2, no token account yet): the agent's history signals (claim burst, split purchase)
+      // look at one member's earlier claims, and member1 has filed plenty in this club already
+      const addIx = await getAddMemberInstructionAsync({ admin: signers.admin, club: clubPda, wallet: pubs.member2, payout: pubs.member2, programId });
+      const sAdd = (await sendInstructions({ rpc, payer: signers.admin, instructions: [addIx] })).signature;
+      const addRes = await http("POST", "/api/members", "admin", { clubId: dbId, wallet: pubs.member2, payout: pubs.member2, displayName: "E2E member2", txSig: sAdd });
+      assert(addRes.status === 200 && addRes.json?.member?.status === "active", `POST /api/members -> ${addRes.status} ${addRes.text.slice(0, 200)}`);
+      const plan: [string, string, string, number, number][] = [
+        ["cafe-bill", "cafe-bill.jpg", "n1", 4, 0],
+        ["print-shop", "print-shop.jpg", "n2", 10.5, 2],
+        ["cab-ride", "cab-ride.jpg", "n3", 15, 3],
+      ];
+      for (const [base, file, letter, amount, cat] of plan) {
+        const r = await fileClaim(dbId, "member2", await receipt(base, file, letter), amount, cat, `cap claim ${letter}`);
+        assert(r.result, `claim ${letter} failed: HTTP ${r.status} ${r.error ?? ""}`);
+        eq(r.result.status, "paid", `claim ${letter} status (reasons: ${(r.result.reasons ?? []).map((x: any) => x.code).join(",")})`); // eslint-disable-line @typescript-eslint/no-explicit-any
+      }
+      const d1 = await clubDetail(dbId);
+      eq(d1.club.policy.autoSpentTodayMinor, cap, "read-out: auto-paid today == cap");
+      eq(d1.club.policy.dailyAutoCapMinor, cap, "read-out: cap");
+
+      const before = await bal("member2");
+      const r4 = await fileClaim(dbId, "member2", await receipt("snack-box", "snack-box.jpg", "n4"), 5, 0, "cap claim n4");
+      assert(r4.result, `claim n4 failed: HTTP ${r4.status} ${r4.error ?? ""}`);
+      eq(r4.result.status, "agent_approved", "4th claim status (waits)");
+      eq(r4.result.outcome, "awaiting_approvals", "4th claim outcome");
+      const row = await claimRow(dbId, r4.result.claimId);
+      eq(row.cap_blocked, true, "claim.cap_blocked (shown as: Waiting: daily auto-pay cap reached)");
+      eq((await chainClaim(row.claim_pda!)).status, "AgentApproved", "on-chain status of the 4th");
+      eq(await bal("member2"), before, "no payout without a human");
+
+      const s1 = await approveTx("approver1", row.claim_pda!);
+      const d1x = await decision("approver1", r4.result.claimId, "approve", s1);
+      assert(d1x.status === 200, `decision 1 -> ${d1x.status} ${d1x.text.slice(0, 200)}`);
+      const s2 = await approveTx("approver2", row.claim_pda!);
+      eq((await chainClaim(row.claim_pda!)).status, "Paid", "paid by 2 humans although the cap is used up");
+      const d2x = await decision("approver2", r4.result.claimId, "approve", s2);
+      assert(d2x.status === 200, `decision 2 -> ${d2x.status} ${d2x.text.slice(0, 200)}`);
+      eq((await bal("member2")) - before, usdc(5), "member2 USDC delta");
+      eq(autoSpentToday((await fetchMaybeClub(rpc, clubPda))!), cap, "human payout did not count toward the cap");
+      return `cap ${fmtUsdc(cap)} USDC used 3 times, 4th waited, humans paid it`;
+    });
+
+    // ── (o) a flagged claim does not create the payee's token account ────────────────────────
+    await check("o", "flagged attest for a member without a USDC token account: the account is NOT created and the agent pays only the fee", async () => {
+      const kp = await generateKeyPairSigner();
+      const memberIx = await getAddMemberInstructionAsync({ admin: signers.admin, club: clubPda, wallet: kp.address, payout: kp.address, programId });
+      await sendInstructions({ rpc, payer: signers.admin, instructions: [memberIx] });
+      const club0 = (await fetchMaybeClub(rpc, clubPda))!;
+      const claimPda = await findClaimPda(clubPda, club0.claimCount, programId);
+      const sub = await getSubmitClaimInstructionAsync({ submitter: signers.agent, club: clubPda, memberWallet: kp.address, claim: claimPda, amount: usdc(5), categoryId: 0, receiptHash: randomBytes(32), fingerprint: randomBytes(32), programId });
+      await sendInstructions({ rpc, payer: signers.agent, instructions: [sub] });
+      const ata = await findAta(kp.address, mint, TOKEN_PROGRAM);
+      const lamports = async () => Number((await rpc.getBalance(pubs.agent, { commitment: "confirmed" }).send()).value);
+      const before = await lamports();
+      const att = await getAgentAttestInstructionAsync({ agent: signers.agent, club: clubPda, claim: claimPda, categoryId: 0, mint, payee: kp.address, decision: 1, riskScore: 90, verdictHash: randomBytes(32), programId });
+      await sendInstructions({ rpc, payer: signers.agent, instructions: [att] });
+      const after = await lamports();
+      eq((await chainClaim(claimPda)).status, "AgentFlagged", "on-chain status");
+      const info = await rpc.getAccountInfo(ata, { encoding: "base64" }).send();
+      eq(info.value, null, "the payee's token account must not exist");
+      eq(before - after, 5000, "agent SOL spent on the flagged attest (the 1-signature fee only)");
+      return `ATA absent, agent paid ${before - after} lamports`;
+    });
+
   } finally {
     // never leave the e2e club paused, and drop perceptual hashes so the fixtures can be filed again in the demo
     try {

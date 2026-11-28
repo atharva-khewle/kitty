@@ -6,7 +6,7 @@
  * @see https://github.com/codama-idl/codama
  */
 
-import { addDecoderSizePrefix, addEncoderSizePrefix, assertAccountExists, assertAccountsExist, combineCodec, decodeAccount, fetchEncodedAccount, fetchEncodedAccounts, fixDecoderSize, fixEncoderSize, getAddressDecoder, getAddressEncoder, getArrayDecoder, getArrayEncoder, getBooleanDecoder, getBooleanEncoder, getBytesDecoder, getBytesEncoder, getStructDecoder, getStructEncoder, getU32Decoder, getU32Encoder, getU64Decoder, getU64Encoder, getU8Decoder, getU8Encoder, getUtf8Decoder, getUtf8Encoder, transformEncoder, type Account, type Address, type ClientWithRpc, type Codec, type Decoder, type EncodedAccount, type Encoder, type FetchAccountConfig, type FetchAccountsConfig, type GetAccountInfoApi, type GetMultipleAccountsApi, type HasAddress, type MaybeAccount, type MaybeEncodedAccount, type ReadonlyUint8Array } from '@solana/kit';
+import { addDecoderSizePrefix, addEncoderSizePrefix, assertAccountExists, assertAccountsExist, combineCodec, decodeAccount, fetchEncodedAccount, fetchEncodedAccounts, fixDecoderSize, fixEncoderSize, getAddressDecoder, getAddressEncoder, getArrayDecoder, getArrayEncoder, getBooleanDecoder, getBooleanEncoder, getBytesDecoder, getBytesEncoder, getI64Decoder, getI64Encoder, getStructDecoder, getStructEncoder, getU32Decoder, getU32Encoder, getU64Decoder, getU64Encoder, getU8Decoder, getU8Encoder, getUtf8Decoder, getUtf8Encoder, transformEncoder, type Account, type Address, type ClientWithRpc, type Codec, type Decoder, type EncodedAccount, type Encoder, type FetchAccountConfig, type FetchAccountsConfig, type GetAccountInfoApi, type GetMultipleAccountsApi, type HasAddress, type MaybeAccount, type MaybeEncodedAccount, type ReadonlyUint8Array } from '@solana/kit';
 
 export const CLUB_DISCRIMINATOR: ReadonlyUint8Array = new Uint8Array([84, 214, 36, 249, 146, 164, 94, 181]);
 
@@ -22,7 +22,13 @@ threshold: number;
 /** Bumped whenever the approver set changes; stale claim approvals are discarded. */
 approverEpoch: number; 
 /** Largest claim (in mint base units) the agent may pay on its own. */
-autoPayLimit: bigint; paused: boolean; claimCount: bigint; memberCount: number; totalDeposited: bigint; totalPaid: bigint; name: string; bump: number; vaultBump: number;  };
+autoPayLimit: bigint; paused: boolean; claimCount: bigint; memberCount: number; totalDeposited: bigint; totalPaid: bigint; name: string; bump: number; vaultBump: number; 
+/** Club-wide ceiling on what the agent may auto-pay per UTC day. 0 = no cap (default). */
+dailyAutoCap: bigint; 
+/** Unix day index (`unix_timestamp / 86_400`) that `auto_spent_today` belongs to. */
+autoDay: bigint; 
+/** Auto-paid so far on `auto_day`. Human `approve_claim` payouts never count. */
+autoSpentToday: bigint;  };
 
 export type ClubArgs = { clubId: number | bigint; 
 /** Sets policy, budgets and members. Never touches funds directly. */
@@ -34,16 +40,22 @@ threshold: number;
 /** Bumped whenever the approver set changes; stale claim approvals are discarded. */
 approverEpoch: number; 
 /** Largest claim (in mint base units) the agent may pay on its own. */
-autoPayLimit: number | bigint; paused: boolean; claimCount: number | bigint; memberCount: number; totalDeposited: number | bigint; totalPaid: number | bigint; name: string; bump: number; vaultBump: number;  };
+autoPayLimit: number | bigint; paused: boolean; claimCount: number | bigint; memberCount: number; totalDeposited: number | bigint; totalPaid: number | bigint; name: string; bump: number; vaultBump: number; 
+/** Club-wide ceiling on what the agent may auto-pay per UTC day. 0 = no cap (default). */
+dailyAutoCap: number | bigint; 
+/** Unix day index (`unix_timestamp / 86_400`) that `auto_spent_today` belongs to. */
+autoDay: number | bigint; 
+/** Auto-paid so far on `auto_day`. Human `approve_claim` payouts never count. */
+autoSpentToday: number | bigint;  };
 
 /** Gets the encoder for {@link ClubArgs} account data. */
 export function getClubEncoder(): Encoder<ClubArgs> {
-    return transformEncoder(getStructEncoder([['discriminator', fixEncoderSize(getBytesEncoder(), 8)], ['clubId', getU64Encoder()], ['admin', getAddressEncoder()], ['agent', getAddressEncoder()], ['mint', getAddressEncoder()], ['vault', getAddressEncoder()], ['approvers', getArrayEncoder(getAddressEncoder())], ['threshold', getU8Encoder()], ['approverEpoch', getU32Encoder()], ['autoPayLimit', getU64Encoder()], ['paused', getBooleanEncoder()], ['claimCount', getU64Encoder()], ['memberCount', getU32Encoder()], ['totalDeposited', getU64Encoder()], ['totalPaid', getU64Encoder()], ['name', addEncoderSizePrefix(getUtf8Encoder(), getU32Encoder())], ['bump', getU8Encoder()], ['vaultBump', getU8Encoder()]]), (value) => ({ ...value, discriminator: CLUB_DISCRIMINATOR }));
+    return transformEncoder(getStructEncoder([['discriminator', fixEncoderSize(getBytesEncoder(), 8)], ['clubId', getU64Encoder()], ['admin', getAddressEncoder()], ['agent', getAddressEncoder()], ['mint', getAddressEncoder()], ['vault', getAddressEncoder()], ['approvers', getArrayEncoder(getAddressEncoder())], ['threshold', getU8Encoder()], ['approverEpoch', getU32Encoder()], ['autoPayLimit', getU64Encoder()], ['paused', getBooleanEncoder()], ['claimCount', getU64Encoder()], ['memberCount', getU32Encoder()], ['totalDeposited', getU64Encoder()], ['totalPaid', getU64Encoder()], ['name', addEncoderSizePrefix(getUtf8Encoder(), getU32Encoder())], ['bump', getU8Encoder()], ['vaultBump', getU8Encoder()], ['dailyAutoCap', getU64Encoder()], ['autoDay', getI64Encoder()], ['autoSpentToday', getU64Encoder()]]), (value) => ({ ...value, discriminator: CLUB_DISCRIMINATOR }));
 }
 
 /** Gets the decoder for {@link Club} account data. */
 export function getClubDecoder(): Decoder<Club> {
-    return getStructDecoder([['discriminator', fixDecoderSize(getBytesDecoder(), 8)], ['clubId', getU64Decoder()], ['admin', getAddressDecoder()], ['agent', getAddressDecoder()], ['mint', getAddressDecoder()], ['vault', getAddressDecoder()], ['approvers', getArrayDecoder(getAddressDecoder())], ['threshold', getU8Decoder()], ['approverEpoch', getU32Decoder()], ['autoPayLimit', getU64Decoder()], ['paused', getBooleanDecoder()], ['claimCount', getU64Decoder()], ['memberCount', getU32Decoder()], ['totalDeposited', getU64Decoder()], ['totalPaid', getU64Decoder()], ['name', addDecoderSizePrefix(getUtf8Decoder(), getU32Decoder())], ['bump', getU8Decoder()], ['vaultBump', getU8Decoder()]]);
+    return getStructDecoder([['discriminator', fixDecoderSize(getBytesDecoder(), 8)], ['clubId', getU64Decoder()], ['admin', getAddressDecoder()], ['agent', getAddressDecoder()], ['mint', getAddressDecoder()], ['vault', getAddressDecoder()], ['approvers', getArrayDecoder(getAddressDecoder())], ['threshold', getU8Decoder()], ['approverEpoch', getU32Decoder()], ['autoPayLimit', getU64Decoder()], ['paused', getBooleanDecoder()], ['claimCount', getU64Decoder()], ['memberCount', getU32Decoder()], ['totalDeposited', getU64Decoder()], ['totalPaid', getU64Decoder()], ['name', addDecoderSizePrefix(getUtf8Decoder(), getU32Decoder())], ['bump', getU8Decoder()], ['vaultBump', getU8Decoder()], ['dailyAutoCap', getU64Decoder()], ['autoDay', getI64Decoder()], ['autoSpentToday', getU64Decoder()]]);
 }
 
 /** Gets the codec for {@link Club} account data. */

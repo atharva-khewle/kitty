@@ -88,8 +88,8 @@ pub mod kitty {
     /// Records the agent's verdict (decision 0 = approve, 1 = flag). Signer: club agent.
     /// Checks: claim is `Submitted`; risk_score <= 100; decision is 0 or 1; payee is the
     /// claim's payee. Pays immediately only if decision = approve AND amount <= auto_pay_limit
-    /// AND club not paused AND the vault holds the funds AND the category budget has room;
-    /// otherwise the claim waits for human approvers (this never fails the attestation).
+    /// AND club not paused AND the vault holds the funds AND the category budget has room
+    /// AND the club-wide daily auto-pay cap (if set) has room; otherwise the claim waits for human approvers (this never fails the attestation).
     pub fn agent_attest(
         ctx: Context<AgentAttest>,
         decision: u8,
@@ -125,6 +125,13 @@ pub mod kitty {
         agent: Option<Pubkey>,
     ) -> Result<()> {
         instructions::set_policy::handler(ctx, approvers, threshold, auto_pay_limit, agent)
+    }
+
+    /// Sets the club-wide cap on what the agent may auto-pay per unix day (0 = no cap).
+    /// Signer: admin. Claims that would exceed it wait for human approvals; human payouts
+    /// are never counted or blocked.
+    pub fn set_daily_auto_cap(ctx: Context<SetDailyAutoCap>, cap: u64) -> Result<()> {
+        instructions::set_daily_auto_cap::handler(ctx, cap)
     }
 
     /// Emergency stop. Signer: admin (pause or unpause) or an approver (pause only).

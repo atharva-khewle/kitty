@@ -3,7 +3,7 @@
  * and readable; otherwise values are derived from the store (and the UI says "derived" / "simulated").
  */
 import { appealOf } from "@/lib/appeal";
-import { popcount } from "@/lib/kitty-program";
+import { autoSpentToday, popcount } from "@/lib/kitty-program";
 import type {
   BudgetView,
   ClaimRow,
@@ -220,6 +220,7 @@ export function toPublicClaim(
     tx_pay: row.tx_pay,
     created_at: row.created_at,
     approved_by: approvedBy ?? approvalsFromEvents(row.id, events),
+    cap_blocked: row.status === "agent_approved" && mine.some((e) => e.kind === "attested" && e.data.cap_blocked === true),
     simulated,
     failure,
   };
@@ -253,6 +254,8 @@ export function publicClub(club: ClubRow, chain: ChainClubState | null, isAdmin:
           approvers: chain.club.approvers,
           threshold: chain.club.threshold,
           autoPayLimitMinor: chain.club.autoPayLimit,
+          dailyAutoCapMinor: chain.club.dailyAutoCap,
+          autoSpentTodayMinor: autoSpentToday(chain.club),
         }
       : club.policy_json,
     paused: isPaused(club, chain),

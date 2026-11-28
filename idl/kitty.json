@@ -103,8 +103,8 @@
         "Records the agent's verdict (decision 0 = approve, 1 = flag). Signer: club agent.",
         "Checks: claim is `Submitted`; risk_score <= 100; decision is 0 or 1; payee is the",
         "claim's payee. Pays immediately only if decision = approve AND amount <= auto_pay_limit",
-        "AND club not paused AND the vault holds the funds AND the category budget has room;",
-        "otherwise the claim waits for human approvers (this never fails the attestation)."
+        "AND club not paused AND the vault holds the funds AND the category budget has room",
+        "AND the club-wide daily auto-pay cap (if set) has room; otherwise the claim waits for human approvers (this never fails the attestation)."
       ],
       "discriminator": [
         132,
@@ -120,7 +120,7 @@
         {
           "name": "agent",
           "docs": [
-            "Must be `club.agent`. Pays rent for the payee token account if it is missing."
+            "Must be `club.agent`. Pays rent for the payee token account only when this call pays the claim."
           ],
           "writable": true,
           "signer": true,
@@ -197,60 +197,10 @@
         },
         {
           "name": "payee_ata",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "account",
-                "path": "payee"
-              },
-              {
-                "kind": "account",
-                "path": "token_program"
-              },
-              {
-                "kind": "account",
-                "path": "mint"
-              }
-            ],
-            "program": {
-              "kind": "const",
-              "value": [
-                140,
-                151,
-                37,
-                143,
-                78,
-                36,
-                137,
-                241,
-                187,
-                61,
-                16,
-                41,
-                20,
-                142,
-                13,
-                131,
-                11,
-                90,
-                19,
-                153,
-                218,
-                255,
-                16,
-                132,
-                4,
-                142,
-                123,
-                216,
-                219,
-                233,
-                248,
-                89
-              ]
-            }
-          }
+          "docs": [
+            "(idempotently, rent paid by the signer) only when the claim is actually paid."
+          ],
+          "writable": true
         },
         {
           "name": "token_program"
@@ -307,7 +257,7 @@
         {
           "name": "approver",
           "docs": [
-            "Must be listed in `club.approvers`. Pays rent for the payee token account if missing."
+            "Must be listed in `club.approvers`. Pays rent for the payee token account only when this call pays the claim."
           ],
           "writable": true,
           "signer": true
@@ -381,60 +331,10 @@
         },
         {
           "name": "payee_ata",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "account",
-                "path": "payee"
-              },
-              {
-                "kind": "account",
-                "path": "token_program"
-              },
-              {
-                "kind": "account",
-                "path": "mint"
-              }
-            ],
-            "program": {
-              "kind": "const",
-              "value": [
-                140,
-                151,
-                37,
-                143,
-                78,
-                36,
-                137,
-                241,
-                187,
-                61,
-                16,
-                41,
-                20,
-                142,
-                13,
-                131,
-                11,
-                90,
-                19,
-                153,
-                218,
-                255,
-                16,
-                132,
-                4,
-                142,
-                123,
-                216,
-                219,
-                233,
-                248,
-                89
-              ]
-            }
-          }
+          "docs": [
+            "(idempotently, rent paid by the signer) only when the claim is actually paid."
+          ],
+          "writable": true
         },
         {
           "name": "token_program"
@@ -771,6 +671,61 @@
         {
           "name": "period_secs",
           "type": "i64"
+        }
+      ]
+    },
+    {
+      "name": "set_daily_auto_cap",
+      "docs": [
+        "Sets the club-wide cap on what the agent may auto-pay per unix day (0 = no cap).",
+        "Signer: admin. Claims that would exceed it wait for human approvals; human payouts",
+        "are never counted or blocked."
+      ],
+      "discriminator": [
+        90,
+        59,
+        57,
+        115,
+        138,
+        228,
+        190,
+        69
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "club"
+          ]
+        },
+        {
+          "name": "club",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  108,
+                  117,
+                  98
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "club.club_id",
+                "account": "Club"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "cap",
+          "type": "u64"
         }
       ]
     },
@@ -1319,6 +1274,19 @@
       ]
     },
     {
+      "name": "DailyAutoCapSet",
+      "discriminator": [
+        70,
+        100,
+        248,
+        140,
+        186,
+        85,
+        71,
+        27
+      ]
+    },
+    {
       "name": "Deposited",
       "discriminator": [
         111,
@@ -1742,6 +1710,27 @@
           {
             "name": "ts",
             "type": "i64"
+          },
+          {
+            "name": "cap_blocked",
+            "docs": [
+              "True when every other auto-pay guard held but the club-wide daily cap would be exceeded."
+            ],
+            "type": "bool"
+          },
+          {
+            "name": "daily_auto_cap",
+            "docs": [
+              "`club.daily_auto_cap` (0 = no cap)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "auto_spent_today",
+            "docs": [
+              "Auto-paid so far today, including this claim if it was auto-paid."
+            ],
+            "type": "u64"
           }
         ]
       }
@@ -1983,6 +1972,27 @@
           {
             "name": "vault_bump",
             "type": "u8"
+          },
+          {
+            "name": "daily_auto_cap",
+            "docs": [
+              "Club-wide ceiling on what the agent may auto-pay per UTC day. 0 = no cap (default)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "auto_day",
+            "docs": [
+              "Unix day index (`unix_timestamp / 86_400`) that `auto_spent_today` belongs to."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "auto_spent_today",
+            "docs": [
+              "Auto-paid so far on `auto_day`. Human `approve_claim` payouts never count."
+            ],
+            "type": "u64"
           }
         ]
       }
@@ -2033,6 +2043,30 @@
           {
             "name": "name",
             "type": "string"
+          },
+          {
+            "name": "ts",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "DailyAutoCapSet",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "club",
+            "type": "pubkey"
+          },
+          {
+            "name": "cap",
+            "type": "u64"
+          },
+          {
+            "name": "by",
+            "type": "pubkey"
           },
           {
             "name": "ts",

@@ -13,6 +13,7 @@ export * from './deposit';
 export * from './initClub';
 export * from './rejectClaim';
 export * from './setBudget';
+export * from './setDailyAutoCap';
 export * from './setMemberActive';
 export * from './setPaused';
 export * from './setPolicy';

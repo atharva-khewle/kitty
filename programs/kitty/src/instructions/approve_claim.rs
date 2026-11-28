@@ -1,5 +1,5 @@
 use anchor_lang::prelude::*;
-use anchor_spl::associated_token::AssociatedToken;
+use anchor_spl::associated_token::{get_associated_token_address_with_program_id, AssociatedToken};
 use anchor_spl::token_interface::{Mint, TokenAccount, TokenInterface};
 
 use super::payout::Payout;
@@ -9,7 +9,7 @@ use crate::state::*;
 
 #[derive(Accounts)]
 pub struct ApproveClaim<'info> {
-    /// Must be listed in `club.approvers`. Pays rent for the payee token account if missing.
+    /// Must be listed in `club.approvers`. Pays rent for the payee token account only when this call pays the claim.
     #[account(mut)]
     pub approver: Signer<'info>,
     #[account(
@@ -39,14 +39,15 @@ pub struct ApproveClaim<'info> {
     /// CHECK: only used as the ATA authority; pinned to the payee fixed at submission.
     #[account(address = claim.payee @ KittyError::Unauthorized)]
     pub payee: UncheckedAccount<'info>,
+    /// CHECK: must be the payee's associated token account for the club mint. It is created
+    /// (idempotently, rent paid by the signer) only when the claim is actually paid.
     #[account(
-        init_if_needed,
-        payer = approver,
-        associated_token::mint = mint,
-        associated_token::authority = payee,
-        associated_token::token_program = token_program
+        mut,
+        address = get_associated_token_address_with_program_id(
+            &payee.key(), &mint.key(), &token_program.key()
+        )
     )]
-    pub payee_ata: Box<InterfaceAccount<'info, TokenAccount>>,
+    pub payee_ata: UncheckedAccount<'info>,
     pub token_program: Interface<'info, TokenInterface>,
     pub associated_token_program: Program<'info, AssociatedToken>,
     pub system_program: Program<'info, System>,
@@ -101,7 +102,11 @@ pub fn handler(mut ctx: Context<ApproveClaim>) -> Result<()> {
             mint: &a.mint,
             vault: &a.vault,
             payee_ata: &a.payee_ata,
+            payee: &a.payee,
+            payer: a.approver.to_account_info(),
             token_program: &a.token_program,
+            associated_token_program: &a.associated_token_program,
+            system_program: &a.system_program,
         }
         .execute(false)?;
     }

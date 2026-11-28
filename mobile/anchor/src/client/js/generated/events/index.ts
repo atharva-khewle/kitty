@@ -13,6 +13,7 @@ export * from './claimPaid';
 export * from './claimRejected';
 export * from './claimSubmitted';
 export * from './clubCreated';
+export * from './dailyAutoCapSet';
 export * from './deposited';
 export * from './memberAdded';
 export * from './memberUpdated';

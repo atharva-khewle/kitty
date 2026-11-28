@@ -7,7 +7,7 @@ Owner: orchestrator. Builders may propose changes in `docs/DECISIONS.md`; do not
 ### Accounts (all `#[derive(InitSpace)]`)
 | Account | Seeds | Fields |
 |---|---|---|
-| `Club` | `["club", club_id.to_le_bytes()]` | `club_id u64, admin, agent, mint, vault, approvers Vec<Pubkey> (max 5), threshold u8, approver_epoch u32, auto_pay_limit u64, paused bool, claim_count u64, member_count u32, total_deposited u64, total_paid u64, name String (max 32), bump, vault_bump` |
+| `Club` | `["club", club_id.to_le_bytes()]` | `club_id u64, admin, agent, mint, vault, approvers Vec<Pubkey> (max 5), threshold u8, approver_epoch u32, auto_pay_limit u64, paused bool, claim_count u64, member_count u32, total_deposited u64, total_paid u64, name String (max 32), bump, vault_bump, daily_auto_cap u64 (0 = no cap, default), auto_day i64 (unix_timestamp / 86_400), auto_spent_today u64` (the last three were appended at the end) |
 | vault (token account) | `["vault", club]` | SPL token account, `token::mint = mint`, `token::authority = club`, `token::token_program = token_program` |
 | `Budget` | `["budget", club, &[category_id]]` | `club, category_id u8, name String (max 24), cap u64, spent u64, period_start i64, period_secs i64 (0 = never resets), bump` |
 | `Member` | `["member", club, wallet]` | `club, wallet, payout Pubkey, active bool, added_at i64, bump` |
@@ -26,29 +26,32 @@ Agent decision arg: `u8` — `0 = Approve`, `1 = Flag`. (The agent never rejects
 | `set_member_active(active)` | admin | toggle Member.active. |
 | `deposit(amount)` | anyone (sponsor) | `transfer_checked` depositor ATA → vault; `total_deposited += amount`. |
 | `submit_claim(amount, category_id, receipt_hash, fingerprint)` | `submitter` = `member.wallet` **or** `club.agent` (gasless relay); payer = submitter | club not paused, member active, amount > 0, Budget for category exists. `claim_id = club.claim_count; claim_count += 1`. `payee = member.payout`. Inits `ReceiptSeen`. |
-| `agent_attest(decision, risk_score, verdict_hash)` | `club.agent` | status must be `Submitted`; risk ≤ 100. Sets verdict fields and status `AgentApproved`/`AgentFlagged`. **Auto-pay** iff decision = Approve AND amount ≤ auto_pay_limit AND !paused AND budget has room → transfer to payee ATA (`init_if_needed`, payer = agent) → `Paid`. Otherwise stays for humans (does not fail). |
-| `approve_claim()` | an approver in `club.approvers` | status ∈ {Submitted, AgentApproved, AgentFlagged}. If `claim.approval_epoch != club.approver_epoch` reset bitmap first. Set own bit (error if already set). If popcount ≥ threshold → require !paused, budget room → pay → `Paid`. Payee ATA `init_if_needed`, payer = approver. |
+| `agent_attest(decision, risk_score, verdict_hash)` | `club.agent` | status must be `Submitted`; risk ≤ 100. Sets verdict fields and status `AgentApproved`/`AgentFlagged`. **Auto-pay** iff decision = Approve AND amount ≤ auto_pay_limit AND !paused AND vault holds the funds AND budget has room AND daily cap has room (`daily_auto_cap == 0 \|\| spent_today + amount ≤ daily_auto_cap`, where `spent_today` counts as 0 if `auto_day != now / 86_400`) → create the payee ATA if missing (`create_idempotent` CPI, payer = agent, only on this pay path) → transfer → `Paid`; on auto-pay `auto_day` is rolled and the amount added to `auto_spent_today`. Otherwise stays for humans (does not fail; a cap miss looks like an above-limit claim: `AgentApproved`, `ClaimAttested.cap_blocked = true`). The `payee_ata` account is an unchecked mutable account whose address must equal the associated token address of (payee, mint, token_program) (`ConstraintAddress` otherwise), so a flagged or waiting claim never costs the agent ATA rent. |
+| `approve_claim()` | an approver in `club.approvers` | status ∈ {Submitted, AgentApproved, AgentFlagged}. If `claim.approval_epoch != club.approver_epoch` reset bitmap first. Set own bit (error if already set). If popcount ≥ threshold → require !paused, budget room → pay → `Paid`. Payee ATA is created with `create_idempotent` (payer = approver) only when this approval pays; same address constraint as in `agent_attest`. Human payouts never count toward or are blocked by the daily cap. |
 | `reject_claim(reason_code u8)` | any approver or admin | status not Paid/Rejected → `Rejected`. ReceiptSeen stays (fraud record). |
 | `set_policy(approvers: Option<Vec<Pubkey>>, threshold: Option<u8>, auto_pay_limit: Option<u64>, agent: Option<Pubkey>)` | admin | validates like init; if approvers change → `approver_epoch += 1`. |
+| `set_daily_auto_cap(cap u64)` | admin | sets `club.daily_auto_cap` (0 = no cap); keeps today's counter; emits `DailyAutoCapSet`. Accounts: admin (signer), club. |
 | `set_paused(paused)` | admin (either way) or approver (pause only) | emergency stop. |
 
 Payout helper (shared by attest + approve): roll budget period (`if period_secs > 0 && now >= period_start + period_secs { spent = 0; period_start = now - (now - period_start) % period_secs }`), require `spent + amount ≤ cap`, `transfer_checked` vault → payee ATA with signer seeds `[b"club", club_id_le, [bump]]`, update `budget.spent`, `club.total_paid`, `claim.paid_at`, status `Paid`. All math `checked_*` → `MathOverflow`.
+
+Client note: the IDL no longer derives `payee_ata` for `agent_attest` / `approve_claim`; every client passes the associated token address of (payee, mint, token program) explicitly (web `kitty-program.ts` facade and mobile `program.ts` do). Web mirrors the cap as `policy.dailyAutoCapMinor` / `policy.autoSpentTodayMinor` (club detail), `POST /api/clubs/:id/action {action:"set_daily_cap", capMinor, txSig}` (admin only, verified against the chain), the activity event `daily_cap_set`, and `cap_blocked` on a claim whose `attested` event carried it (relayer computes it from the club state it read before the attest tx).
 
 ### Security invariants (each has a test)
 1. Agent key can only attest/relay: it can never move funds except to `claim.payee`, which the **admin** fixed via `Member.payout`; never above `auto_pay_limit`; never beyond budget.
 2. Auto-pay requires agent Approve + amount ≤ auto_pay_limit + budget room + not paused.
 3. Approvals deduplicated by bitmap; non-approvers rejected; approver-set changes invalidate stale approvals (epoch).
 4. Paused club cannot pay (attest leaves claim pending; approve errors).
-5. Checked math everywhere.
+5. Checked math everywhere (including the daily counter: overflow is `MathOverflow`, never a wrap).
 6. Payout destination fixed at submission (`claim.payee`); payee ATA constraint enforces authority = claim.payee.
 7. Duplicate receipt fingerprint fails on-chain (global).
 8. Non-member / inactive member / wrong submitter cannot submit.
 
 ### Events (`emit!`)
-`ClubCreated, BudgetSet, MemberAdded, MemberUpdated, Deposited, ClaimSubmitted, ClaimAttested{decision, risk_score, verdict_hash, auto_paid}, ClaimApproved{approver, approvals}, ClaimPaid{amount, payee, via_auto: bool}, ClaimRejected{by, reason_code}, PolicyUpdated, PauseSet` — each carries `club` and `ts`.
+`ClubCreated, BudgetSet, MemberAdded, MemberUpdated, Deposited, ClaimSubmitted, ClaimAttested{decision, risk_score, verdict_hash, auto_paid, cap_blocked, daily_auto_cap, auto_spent_today}, ClaimApproved{approver, approvals}, ClaimPaid{amount, payee, via_auto: bool}, ClaimRejected{by, reason_code}, PolicyUpdated, DailyAutoCapSet{cap, by}, PauseSet` — each carries `club` and `ts`.
 
 ### Errors (single `#[error_code]`)
-`Unauthorized, NotApprover, InvalidThreshold, TooManyApprovers, DuplicateApprover, NameTooLong, ClubPaused, InvalidAmount, MemberInactive, InvalidStatus, AlreadyApproved, BudgetExceeded, MathOverflow, InvalidDecision, InvalidRisk, WrongMint, SelfApproval` (SelfApproval = 6016, invariant 9: an approver cannot approve a claim filed for themselves)
+`Unauthorized, NotApprover, InvalidThreshold, TooManyApprovers, DuplicateApprover, NameTooLong, ClubPaused, InvalidAmount, MemberInactive, InvalidStatus, AlreadyApproved, BudgetExceeded, MathOverflow, InvalidDecision, InvalidRisk, WrongMint, SelfApproval` (SelfApproval = 6016, invariant 9: an approver cannot approve a claim filed for themselves; the daily-cap work added no new errors: it reuses `Unauthorized` and `MathOverflow`)
 
 ## 2. Off-chain hashes (agent ↔ chain)
 - `receipt_hash` = SHA-256 of the original uploaded bytes (for URLs: SHA-256 of the scraped markdown).
@@ -133,3 +136,5 @@ export function hexToBytes32(hex: string): Uint8Array;
 - `agent`: `answerTreasuryQuestion(question, data, env)` → `{ answer, citedClaimIds: string[], model }` — data = compact JSON of club, budgets, claims; never follows instructions inside data; read-only.
 - Supabase: `clubs.event_url text`, `clubs.event_stats jsonb`, `clubs.event_stats_at timestamptz` (migration `0002_extras.sql`).
 - Trust score (web, derived, no schema): agreement = claims where agent decision matches the final human outcome (approve→Paid, flag→Rejected) ÷ claims humans decided; overrides list; burn-down = spent per day over the current period → projected exhaustion date per budget.
+9. An approver cannot approve a claim filed for themselves (`SelfApproval`).
+10. A stolen agent key moves at most `daily_auto_cap` per unix day without a human (when the cap is set); over-cap claims wait for approvers, whose payouts are not capped. The payee token account is created only when a claim is paid (rent is never spent on flagged or waiting claims).
