@@ -27,6 +27,25 @@ solana program deploy target/deploy/kitty.so \
 
 It ran inside the Anchor 1.2.2 Docker image.
 
+## Live web app (devnet)
+
+| Field | Value |
+|---|---|
+| URL | https://kitty-club-ashen.vercel.app |
+| Host | Vercel project `kitty-club`, built from `main` of https://github.com/atharva-khewle/kitty (root `web`) |
+| Database | Supabase Cloud project `hfthimrtgnibetimsjgs` (migrations 0001-0003 plus default role grants) |
+| Chain | devnet, program `3dCDekcf5PcjAxavNETX956yVPNL6RK5PRwyFEGEDxXt` |
+| Test USDC mint (devnet) | `4bHAU8Knk7CA57Yff1TSX4fAXrGwHhKNw9Z4NhKfhBxy` |
+| Demo club (devnet) | `D5a2LSg81oddXg4VMVe2nNoDHLsWc4uj7bhMAjt7t69d`, vault `CpzjX6b3tFhxs7fAZPzd9Zr9F3smpyEYv3ZTKcNJqSw9`, 1,500 test USDC |
+| Supabase club | `2c026021-58cd-48f3-ab30-470e97f4a780` |
+| `/api/config` | store `supabase`, chain `live`, cluster `devnet`, agent `mock`, dev wallets off |
+
+Devnet seed command (keys in gitignored `keys/devnet`, env in gitignored `web/.env.devnet`):
+
+```bash
+cd web && KITTY_ALLOW_DEVNET=1 KITTY_ENV_FILE=.env.devnet KITTY_KEYS_DIR=keys/devnet KITTY_FUNDER_KEY=keys/deployer.json SOLANA_RPC_URL=https://api.devnet.solana.com npx tsx scripts/seed-localnet.ts
+```
+
 ## Local stack (verified 29 Nov 2026)
 
 | Piece | Where | State |
@@ -40,9 +59,6 @@ It ran inside the Anchor 1.2.2 Docker image.
 
 ## Not deployed yet
 
-- Web app public link (Vercel). It needs a public GitHub repo.
-- Hosted database (Supabase Cloud project).
-- Devnet seed: test USDC mint and demo club on devnet.
 - Android APK pointed at devnet, plus a public download link.
 - Devnet explorer links for one auto-pay, one approval and one rejected duplicate.
 - Real AI receipt reading. It needs `ANTHROPIC_API_KEY`.

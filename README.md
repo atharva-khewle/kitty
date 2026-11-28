@@ -34,7 +34,7 @@ The web app uses Material UI with a black-and-gold theme (dark by default, a sun
 
 | Item | Link |
 |---|---|
-| Live web app | `[TBD: live link, pending founder go-ahead]` |
+| Live web app | https://kitty-club-ashen.vercel.app (devnet) |
 | Android APK | `[TBD: APK link, pending founder go-ahead]`. Two APKs were built locally into `dist/` (git-ignored), so there is no download link yet. |
 | Demo video (2:00 max) | `[TBD: video link]` |
 | Program ID, devnet | [`3dCDekcf5PcjAxavNETX956yVPNL6RK5PRwyFEGEDxXt`](https://explorer.solana.com/address/3dCDekcf5PcjAxavNETX956yVPNL6RK5PRwyFEGEDxXt?cluster=devnet) (deployed 29 Nov 2026) |
@@ -491,7 +491,7 @@ KITTY_DOCKER_CPUS=4 KITTY_DOCKER_MEM=6g bash docker/run.sh "cargo test -p kitty 
 | Step | Status |
 |---|---|
 | Deploy `kitty` to devnet and record the program ID | Done 29 Nov 2026: `3dCDekcf5PcjAxavNETX956yVPNL6RK5PRwyFEGEDxXt` |
-| Host the web app with a public URL, and connect a hosted Supabase project | `[TBD: live link, pending founder go-ahead]` |
+| Host the web app with a public URL, and connect a hosted Supabase project | Done: https://kitty-club-ashen.vercel.app (Vercel + Supabase Cloud, devnet) |
 | Publish a release APK and record its link (two APKs exist locally in `dist/`, debug-signed, git-ignored) | `[TBD: APK link, pending founder go-ahead]` |
 | Explorer links for one auto-pay, one approval and one rejected duplicate | `[TBD: explorer links, devnet only]` |
 | Demo video, 2:00 max | `[TBD: video link]` |
