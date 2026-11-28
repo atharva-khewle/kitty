@@ -141,15 +141,31 @@ function StandardBridge({ account, onReady }: { account: UiWalletAccount; onRead
   const signer = useWalletAccountTransactionSigner(account, chain as `solana:${string}`);
   const signMsg = useSignMessage(account);
   const { wallet } = useWalletUi();
+  // The wallet hooks return new objects on every render. Keep the latest ones in refs and hand up a stable
+  // bridge, otherwise onReady -> parent re-render -> new signer -> onReady loops forever and freezes the page.
+  const signerRef = useRef(signer);
+  const signMsgRef = useRef(signMsg);
   useEffect(() => {
+    signerRef.current = signer;
+    signMsgRef.current = signMsg;
+  }, [signer, signMsg]);
+  const walletName = wallet?.name ?? "Wallet";
+  useEffect(() => {
+    const stableSigner = new Proxy({} as object, {
+      get: (_t, prop) => {
+        const v = (signerRef.current as unknown as Record<PropertyKey, unknown>)[prop];
+        return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(signerRef.current) : v;
+      },
+      has: (_t, prop) => prop in (signerRef.current as object),
+    }) as unknown as TransactionSigner;
     onReady({
       address: account.address,
-      label: wallet?.name ?? "Wallet",
-      signer: signer as unknown as TransactionSigner,
-      signMessage: async (m) => (await signMsg({ message: m })).signature as Uint8Array,
+      label: walletName,
+      signer: stableSigner,
+      signMessage: async (m) => (await signMsgRef.current({ message: m })).signature as Uint8Array,
     });
     return () => onReady(null);
-  }, [account, signer, signMsg, wallet, onReady]);
+  }, [account.address, walletName, onReady]);
   return null;
 }
 
