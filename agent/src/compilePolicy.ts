@@ -12,6 +12,7 @@
  */
 import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
+import { DEFAULT_GEMINI_MODEL, geminiJson } from './extract/gemini';
 import { z } from 'zod';
 import { mapAnthropicError, DEFAULT_EXTRACT_MODEL, type ClaudeParseClient } from './extract/claude';
 import { usdToUsdcMinor } from './money';
@@ -298,6 +299,24 @@ export async function compilePolicy(
   }
 
   const apiKey = env['ANTHROPIC_API_KEY']?.trim();
+  const geminiKey = env['GEMINI_API_KEY']?.trim();
+  if (!apiKey && !opts.client && geminiKey) {
+    const model = env['GEMINI_MODEL']?.trim() || DEFAULT_GEMINI_MODEL;
+    const raw = await geminiJson({
+      apiKey: geminiKey,
+      model,
+      system: POLICY_SYSTEM_PROMPT,
+      user: `Club policy (data):
+<policy>
+${policyText}
+</policy>`,
+      schema: LlmPolicySchema,
+      what: 'compilePolicy',
+    });
+    const parsed = LlmPolicySchema.safeParse(raw);
+    if (!parsed.success) throw new Error('compilePolicy: model output did not match the schema');
+    return finalizePolicy(parsed.data, 'gemini', model);
+  }
   if (!apiKey && !opts.client) {
     const compiled = finalizePolicy(heuristicParse(policyText), 'mock-heuristic', 'mock-heuristic (no ANTHROPIC_API_KEY)');
     compiled.warnings.unshift('MOCK: parsed by a simple pattern matcher, not by Claude. Review every rule.');

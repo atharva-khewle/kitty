@@ -292,7 +292,7 @@ export interface CompiledPolicyDTO {
   dateWindowDays: number;
   explanation: string;
   warnings: string[];
-  source: "claude" | "mock-heuristic";
+  source: "claude" | "gemini" | "mock-heuristic";
   model: string;
 }
 

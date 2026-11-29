@@ -375,7 +375,7 @@ export const CompiledPolicySchema = z.object({
   /** extension: things the compiler defaulted, clamped or could not express. Show these to the admin. */
   warnings: z.array(z.string()),
   /** extension */
-  source: z.enum(['claude', 'mock-heuristic']),
+  source: z.enum(['claude', 'gemini', 'mock-heuristic']),
   /** extension */
   model: z.string(),
 });

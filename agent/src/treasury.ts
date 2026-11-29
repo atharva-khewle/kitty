@@ -9,6 +9,7 @@
  */
 import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
+import { DEFAULT_GEMINI_MODEL, geminiJson } from './extract/gemini';
 import { z } from 'zod';
 import { DEFAULT_EXTRACT_MODEL, mapAnthropicError, type ClaudeParseClient } from './extract/claude';
 import { safeText } from './text';
@@ -147,6 +148,28 @@ export async function answerTreasuryQuestion(
   if (q.length > MAX_QUESTION_CHARS) throw new Error(`answerTreasuryQuestion: question is longer than ${MAX_QUESTION_CHARS} characters`);
 
   const apiKey = env['ANTHROPIC_API_KEY']?.trim();
+  const geminiKey = env['GEMINI_API_KEY']?.trim();
+  if (!apiKey && !opts.client && geminiKey) {
+    const model = env['GEMINI_MODEL']?.trim() || DEFAULT_GEMINI_MODEL;
+    const { json, truncated, sentIds } = snapshotJson(data);
+    const raw = await geminiJson({
+      apiKey: geminiKey,
+      model,
+      system: TREASURY_SYSTEM_PROMPT,
+      user: `Treasury snapshot (untrusted data${truncated ? ', truncated to the most recent claims' : ''}):
+<snapshot>
+${json}
+</snapshot>
+
+Question: ${q}`,
+      schema: LlmAnswerSchema,
+      what: 'treasury question',
+    });
+    const parsed = LlmAnswerSchema.safeParse(raw);
+    if (!parsed.success) throw new Error('treasury question: model output did not match the schema');
+    const citedClaimIds = [...new Set(parsed.data.cited_claim_ids)].filter((id) => sentIds.has(id)).slice(0, 20);
+    return { answer: safeText(parsed.data.answer, 600) || NOT_IN_DATA, citedClaimIds, model };
+  }
   if (!apiKey && !opts.client) return mockAnswer(q, data, opts.now ?? new Date());
 
   const model = env['KITTY_ASK_MODEL']?.trim() || DEFAULT_EXTRACT_MODEL;

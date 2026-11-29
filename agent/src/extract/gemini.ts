@@ -135,3 +135,45 @@ export class GeminiExtractor implements Extractor {
     };
   }
 }
+
+/**
+ * One structured-JSON call to Gemini (used by Ask the Treasury and the policy compiler when only GEMINI_API_KEY is set).
+ * Returns the parsed JSON; the caller re-validates it with its own zod schema.
+ */
+export async function geminiJson(opts: {
+  apiKey: string;
+  model?: string;
+  system: string;
+  user: string;
+  schema: z.ZodType;
+  timeoutMs?: number;
+  what: string;
+}): Promise<unknown> {
+  const model = opts.model ?? DEFAULT_GEMINI_MODEL;
+  let res;
+  try {
+    res = await fetch(`${API_BASE}/models/${encodeURIComponent(model)}:generateContent`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': opts.apiKey },
+      body: JSON.stringify({
+        system_instruction: { parts: [{ text: opts.system }] },
+        contents: [{ role: 'user', parts: [{ text: opts.user }] }],
+        generationConfig: { responseMimeType: 'application/json', responseJsonSchema: z.toJSONSchema(opts.schema, { target: 'draft-7' }), temperature: 0 },
+      }),
+      signal: AbortSignal.timeout(opts.timeoutMs ?? 60_000),
+    });
+  } catch {
+    throw new Error(`${opts.what}: network error talking to Gemini`);
+  }
+  if (!res.ok) throw new Error(mapGeminiStatus(res.status, opts.what).message);
+  const data = (await res.json()) as GeminiResponse;
+  if (data.promptFeedback?.blockReason) throw new Error(`${opts.what}: Gemini blocked the request (${data.promptFeedback.blockReason})`);
+  const cand = data.candidates?.[0];
+  if (cand?.finishReason === 'MAX_TOKENS') throw new Error(`${opts.what}: the answer was truncated`);
+  const text = cand?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(`${opts.what}: model output was not JSON`);
+  }
+}
