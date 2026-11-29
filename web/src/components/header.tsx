@@ -8,6 +8,7 @@ import Stack from "@mui/material/Stack";
 import Toolbar from "@mui/material/Toolbar";
 import Tooltip from "@mui/material/Tooltip";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useAppConfig, useStats } from "@/lib/api";
 import { useKittyWallet } from "@/lib/wallet/context";
 import { ThemeToggle } from "./theme-toggle";
@@ -34,12 +35,34 @@ export function ModeBadges() {
 }
 
 const navSx = { color: "text.secondary", px: 1.25, "&:hover": { color: "text.primary", bgcolor: "transparent" } } as const;
+const activeNavSx = {
+  ...navSx,
+  color: "text.primary",
+  fontWeight: 600,
+  borderBottom: 2,
+  borderColor: "primary.main",
+  borderRadius: 0,
+} as const;
 
 export function Header() {
   const stats = useStats();
   const cfg = useAppConfig();
   const demoId = stats?.featuredClubId ?? cfg?.demoClubId ?? null;
   const wallet = useKittyWallet();
+  const path = usePathname() ?? "";
+  // Proof, Create, Market and My payouts match their own routes; any other club page counts as Dashboard.
+  const active = path.startsWith("/clubs/new")
+    ? "create"
+    : /^\/c\/[^/]+\/proof/.test(path)
+      ? "proof"
+      : path.startsWith("/c/")
+        ? "dashboard"
+        : path.startsWith("/market")
+          ? "market"
+          : path.startsWith("/me")
+            ? "me"
+            : null;
+  const sx = (key: string) => (active === key ? activeNavSx : navSx);
   return (
     <AppBar position="sticky" sx={{ borderBottom: 1, borderColor: "divider", backdropFilter: "blur(12px)", bgcolor: "color-mix(in oklab, var(--bg) 82%, transparent)" }}>
       <Toolbar sx={{ maxWidth: 1152, width: "100%", mx: "auto", px: { xs: 2 }, gap: 2, minHeight: { xs: 64 } }}>
@@ -50,24 +73,24 @@ export function Header() {
           </Box>
         </Box>
         <Stack direction="row" component="nav" sx={{ display: { xs: "none", sm: "flex" }, ml: 1 }}>
-          <Button component={Link} href="/clubs/new" size="small" sx={navSx}>
+          <Button component={Link} href="/clubs/new" size="small" sx={sx("create")} aria-current={active === "create" ? "page" : undefined}>
             Create
           </Button>
           {demoId ? (
-            <Button component={Link} href={`/c/${demoId}`} size="small" sx={navSx}>
+            <Button component={Link} href={`/c/${demoId}`} size="small" sx={sx("dashboard")} aria-current={active === "dashboard" ? "page" : undefined}>
               Dashboard
             </Button>
           ) : null}
           {demoId ? (
-            <Button component={Link} href={`/c/${demoId}/proof`} size="small" sx={navSx}>
+            <Button component={Link} href={`/c/${demoId}/proof`} size="small" sx={sx("proof")} aria-current={active === "proof" ? "page" : undefined}>
               Proof
             </Button>
           ) : null}
-          <Button component={Link} href="/market" size="small" sx={navSx}>
+          <Button component={Link} href="/market" size="small" sx={sx("market")} aria-current={active === "market" ? "page" : undefined}>
             Market
           </Button>
           {wallet.address ? (
-            <Button component={Link} href="/me" size="small" sx={navSx}>
+            <Button component={Link} href="/me" size="small" sx={sx("me")} aria-current={active === "me" ? "page" : undefined}>
               My payouts
             </Button>
           ) : null}
