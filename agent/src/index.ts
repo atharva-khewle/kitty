@@ -38,6 +38,7 @@ export { sha256HexAsync, verdictHashAsync, bytesToHex } from './canonical';
 export { ClaudeExtractor, DEFAULT_EXTRACT_MODEL, CHEAP_EXTRACT_MODEL, type ClaudeExtractorOptions } from './extract/claude';
 export { FirecrawlExtractor, type FirecrawlExtractorOptions } from './extract/firecrawl';
 export { RoutingExtractor } from './extract/router';
+export { GeminiExtractor, DEFAULT_GEMINI_MODEL, geminiJson } from './extract/gemini';
 export { LlmReceiptSchema, normalizeExtraction, normalizeDate, parseLenient } from './extract/schema';
 
 // providers

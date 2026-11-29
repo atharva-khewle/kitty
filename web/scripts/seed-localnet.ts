@@ -54,8 +54,8 @@ import {
   waitForRpc,
 } from "./lib/local";
 
-const DEMO_CLUB_ID = 2026112801;
-const DEMO_CLUB_NAME = "Dev3pack Build Station — Demo"; // 31 UTF-8 bytes (program limit: 32)
+const DEMO_CLUB_ID = Number(process.env.SEED_CLUB_ID ?? 2026112801);
+const DEMO_CLUB_NAME = process.env.SEED_CLUB_NAME ?? "Dev3pack Build Station — Demo"; // 31 UTF-8 bytes (program limit: 32)
 const MINT_LABEL = "Kitty test USDC (localnet)";
 const WEEK = 7 * 86_400;
 const MONTH = 30 * 86_400;
