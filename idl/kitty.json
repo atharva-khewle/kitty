@@ -940,6 +940,101 @@
       ]
     },
     {
+      "name": "settle_deal",
+      "docs": [
+        "Agent market: pay a deal vault -> vault to another club. Agent up to auto_pay_limit, approvers above."
+      ],
+      "discriminator": [
+        28,
+        10,
+        168,
+        174,
+        203,
+        149,
+        134,
+        54
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "signer": true
+        },
+        {
+          "name": "club",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  108,
+                  117,
+                  98
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "club.club_id",
+                "account": "Club"
+              }
+            ]
+          }
+        },
+        {
+          "name": "counterparty",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  108,
+                  117,
+                  98
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "counterparty.club_id",
+                "account": "Club"
+              }
+            ]
+          }
+        },
+        {
+          "name": "mint"
+        },
+        {
+          "name": "vault",
+          "writable": true
+        },
+        {
+          "name": "counterparty_vault",
+          "writable": true
+        },
+        {
+          "name": "token_program"
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        },
+        {
+          "name": "deal_id",
+          "type": {
+            "array": [
+              "u8",
+              16
+            ]
+          }
+        }
+      ]
+    },
+    {
       "name": "submit_claim",
       "docs": [
         "Files a claim. Signer: the member's wallet, or the club agent relaying for them.",
@@ -1284,6 +1379,19 @@
         85,
         71,
         27
+      ]
+    },
+    {
+      "name": "DealSettled",
+      "discriminator": [
+        41,
+        213,
+        235,
+        64,
+        55,
+        168,
+        51,
+        76
       ]
     },
     {
@@ -2067,6 +2175,47 @@
           {
             "name": "by",
             "type": "pubkey"
+          },
+          {
+            "name": "ts",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "DealSettled",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "club",
+            "type": "pubkey"
+          },
+          {
+            "name": "counterparty",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "deal_id",
+            "type": {
+              "array": [
+                "u8",
+                16
+              ]
+            }
+          },
+          {
+            "name": "by",
+            "type": "pubkey"
+          },
+          {
+            "name": "by_agent",
+            "type": "bool"
           },
           {
             "name": "ts",

@@ -140,3 +140,14 @@ pub struct DailyAutoCapSet {
     pub by: Pubkey,
     pub ts: i64,
 }
+
+#[event]
+pub struct DealSettled {
+    pub club: Pubkey,
+    pub counterparty: Pubkey,
+    pub amount: u64,
+    pub deal_id: [u8; 16],
+    pub by: Pubkey,
+    pub by_agent: bool,
+    pub ts: i64,
+}

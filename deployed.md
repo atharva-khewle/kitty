@@ -27,6 +27,8 @@ solana program deploy target/deploy/kitty.so \
 
 It ran inside the Anchor 1.2.2 Docker image.
 
+**Upgrade, 29 Nov 2026:** added `settle_deal` (agent market: vault -> vault USDC between two clubs; agent up to `auto_pay_limit` and the daily auto cap, approvers above). Program data extended by 20,000 bytes, then upgraded in place (same program ID). Upgrade tx `3X2CiYosMcvErDF42BnNMKiBUxSEhce3zafQqs9HUBUVgoBAf8bFHayjyqGLYXaGueCGhLDV2q9j9RtjMf6fxyCM`. Program data length 397,608 bytes.
+
 ## Live web app (devnet)
 
 | Field | Value |

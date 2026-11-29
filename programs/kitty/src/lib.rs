@@ -138,4 +138,9 @@ pub mod kitty {
     pub fn set_paused(ctx: Context<SetPaused>, paused: bool) -> Result<()> {
         instructions::set_paused::handler(ctx, paused)
     }
+
+    /// Agent market: pay a deal vault -> vault to another club. Agent up to auto_pay_limit, approvers above.
+    pub fn settle_deal(ctx: Context<SettleDeal>, amount: u64, deal_id: [u8; 16]) -> Result<()> {
+        instructions::settle_deal::handler(ctx, amount, deal_id)
+    }
 }

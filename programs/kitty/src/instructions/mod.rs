@@ -13,6 +13,7 @@ pub mod set_daily_auto_cap;
 pub mod set_member_active;
 pub mod set_paused;
 pub mod set_policy;
+pub mod settle_deal;
 pub mod submit_claim;
 
 pub use add_member::*;
@@ -26,4 +27,5 @@ pub use set_daily_auto_cap::*;
 pub use set_member_active::*;
 pub use set_paused::*;
 pub use set_policy::*;
+pub use settle_deal::*;
 pub use submit_claim::*;

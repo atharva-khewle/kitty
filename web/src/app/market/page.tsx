@@ -7,6 +7,7 @@ import { Section } from "@/components/bits";
 import { Badge, Button, Card, CardBody, CardHeader, Notice, Stat, type Tone } from "@/components/ui";
 import { useApi } from "@/lib/api";
 import { explorerTx } from "@/lib/explorer";
+import { settleDealOnchain } from "@/lib/market-settle";
 import { useKittyWallet } from "@/lib/wallet/context";
 
 // Agent Market: real listings from the database. When an event is listed, every other club's treasury agent scores it
@@ -44,6 +45,7 @@ interface Bid {
   reasoning: string;
   status: BidStatus;
   memo_tx: string | null;
+  settle_tx: string | null;
   created_at: string;
 }
 interface Mandate {
@@ -60,6 +62,8 @@ interface ClubLite {
   name: string;
   admin_wallet: string;
   approvers: string[];
+  pda: string | null;
+  mint: string | null;
 }
 interface MarketData {
   events: MarketEvent[];
@@ -88,7 +92,7 @@ const splitList = (s: string) =>
     .map((t) => t.trim())
     .filter(Boolean);
 
-function EventCard({ ev, host, bids, clubs, myClubIds, onDecide }: { ev: MarketEvent; host?: ClubLite; bids: Bid[]; clubs: Map<string, ClubLite>; myClubIds: Set<string>; onDecide: (b: Bid, approve: boolean) => void }) {
+function EventCard({ ev, host, bids, clubs, myClubIds, onDecide, onSettle }: { ev: MarketEvent; host?: ClubLite; bids: Bid[]; clubs: Map<string, ClubLite>; myClubIds: Set<string>; onDecide: (b: Bid, approve: boolean) => void; onSettle: (b: Bid) => void }) {
   return (
     <Card className="flex flex-col">
       <CardBody className="flex flex-1 flex-col gap-3">
@@ -152,6 +156,11 @@ function EventCard({ ev, host, bids, clubs, myClubIds, onDecide }: { ev: MarketE
                     on-chain memo <ExternalLink className="size-3" aria-hidden />
                   </a>
                 ) : null}
+                {b.settle_tx ? (
+                  <a href={explorerTx(b.settle_tx)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-ok hover:underline">
+                    USDC settled on-chain <ExternalLink className="size-3" aria-hidden />
+                  </a>
+                ) : null}
               </div>
               {b.reasoning ? <p className="text-xs text-muted">{b.reasoning}</p> : null}
               {b.status === "needs_approval" && myClubIds.has(b.bidder_club_id) ? (
@@ -161,6 +170,13 @@ function EventCard({ ev, host, bids, clubs, myClubIds, onDecide }: { ev: MarketE
                   </Button>
                   <Button size="sm" variant="success" onClick={() => onDecide(b, true)}>
                     <Check className="size-3.5" aria-hidden /> Approve
+                  </Button>
+                </div>
+              ) : null}
+              {b.status === "approved" && !b.settle_tx && myClubIds.has(b.bidder_club_id) ? (
+                <div className="pt-1">
+                  <Button size="sm" onClick={() => onSettle(b)}>
+                    Settle {usd(b.amount_minor)} USDC on-chain
                   </Button>
                 </div>
               ) : null}
@@ -336,11 +352,32 @@ export default function AgentMarket() {
   const bids = data?.bids ?? [];
   const committed = bids.filter((b) => b.status === "auto_committed" || b.status === "approved").reduce((a, b) => a + b.amount_minor, 0);
 
+  // An approver pays an approved deal from their own wallet: settle_deal moves USDC vault -> vault on chain.
+  const settle = async (b: Bid) => {
+    const payer = clubs.get(b.bidder_club_id);
+    const ev = data?.events.find((e) => e.id === b.event_id);
+    const host = ev ? clubs.get(ev.club_id) : undefined;
+    if (!wallet.signer || !payer?.pda || !payer.mint || !host?.pda) {
+      toast.error("Connect a wallet that can sign (Phantom, Solflare) to settle on-chain");
+      return;
+    }
+    try {
+      const tx = await settleDealOnchain({ authority: wallet.signer, club: payer.pda, counterparty: host.pda, mint: payer.mint, amountMinor: b.amount_minor, bidId: b.id });
+      await api.post(`/api/market/bids/${b.id}/settled`, { tx });
+      toast.success("Deal settled on-chain");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not settle the deal");
+    } finally {
+      load();
+    }
+  };
+
   const decide = async (b: Bid, approve: boolean) => {
     try {
       await api.post(`/api/market/bids/${b.id}`, { approve });
-      toast.success(approve ? "Bid approved, recorded on-chain" : "Bid declined");
-      load();
+      toast.success(approve ? "Bid approved. Sign the settlement in your wallet." : "Bid declined");
+      if (approve) await settle({ ...b, status: "approved" });
+      else load();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not decide the bid");
     }
@@ -360,7 +397,7 @@ export default function AgentMarket() {
         <h1 className="text-3xl font-bold tracking-tight">Agent market across college communities</h1>
         <p className="max-w-2xl text-muted">
           Clubs list events with open slots. When a listing goes up, every other club&apos;s treasury agent reads it, scores the fit, and bids inside the mandate its club set. Bids above the
-          solo limit wait for that club&apos;s approvers. Every listing, bid and decision is written on-chain as a memo signed by the agent.
+          solo limit wait for that club&apos;s approvers. Every listing, bid and decision is written on-chain as a memo signed by the agent, and committed deals are paid vault to vault in USDC by the settle_deal instruction.
         </p>
       </div>
 
@@ -405,7 +442,7 @@ export default function AgentMarket() {
           ) : null}
           <div className="grid gap-4 md:grid-cols-2">
             {events.map((ev) => (
-              <EventCard key={ev.id} ev={ev} host={clubs.get(ev.club_id)} bids={bids.filter((b) => b.event_id === ev.id)} clubs={clubs} myClubIds={myClubIds} onDecide={decide} />
+              <EventCard key={ev.id} ev={ev} host={clubs.get(ev.club_id)} bids={bids.filter((b) => b.event_id === ev.id)} clubs={clubs} myClubIds={myClubIds} onDecide={decide} onSettle={settle} />
             ))}
           </div>
         </Section>

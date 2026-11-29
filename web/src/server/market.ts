@@ -1,10 +1,12 @@
 import { z } from "zod";
 import { geminiJson } from "@kitty/agent";
+import { settleDealOnchain } from "@/lib/market-settle";
 import { memoInstruction } from "@/lib/sponsor-memo";
 import { sendInstructions } from "@/lib/tx";
 import type { ClubRow } from "@/lib/types";
 import { HttpError } from "./http";
-import { getAgentSigner, serverRpc } from "./solana";
+import { rpcUrl } from "./env";
+import { getAgentSigner, serverRpc, txSucceeded } from "./solana";
 import { getStore } from "./store";
 import { getServiceClient } from "./supabase";
 
@@ -50,6 +52,7 @@ export interface MarketBidRow {
   reasoning: string;
   status: "auto_committed" | "needs_approval" | "approved" | "declined";
   memo_tx: string | null;
+  settle_tx: string | null;
   decided_by: string | null;
   created_at: string;
 }
@@ -97,7 +100,7 @@ export async function listMarket() {
     events: must(events, "listEvents") as MarketEventRow[],
     bids: must(bids, "listBids") as MarketBidRow[],
     mandates: must(mandates, "listMandates") as MandateRow[],
-    clubs: clubs.map((c) => ({ id: c.id, name: c.name, admin_wallet: c.admin_wallet, approvers: c.policy_json.approvers ?? [] })),
+    clubs: clubs.map((c) => ({ id: c.id, name: c.name, admin_wallet: c.admin_wallet, approvers: c.policy_json.approvers ?? [], pda: c.pda, mint: c.mint, auto_pay_limit_minor: c.policy_json.autoPayLimitMinor })),
   };
 }
 
@@ -124,6 +127,31 @@ async function recordMemo(payload: Record<string, unknown>): Promise<string | nu
     console.error("[market memo]", e instanceof Error ? e.message : e);
     return null;
   }
+}
+
+/** The agent pays an auto-committed deal on chain: settle_deal, vault -> vault, within the club's auto-pay limit. */
+async function settleByAgent(bid: MarketBidRow, payer: ClubRow, host: ClubRow): Promise<string | null> {
+  const agent = await getAgentSigner();
+  if (!agent || !payer.pda || !host.pda || !payer.mint) return null;
+  try {
+    return await settleDealOnchain({ authority: agent, club: payer.pda, counterparty: host.pda, mint: payer.mint, amountMinor: Number(bid.amount_minor), bidId: bid.id, rpcUrl: rpcUrl() });
+  } catch (e) {
+    console.error("[market settle]", e instanceof Error ? e.message : e);
+    return null;
+  }
+}
+
+/** An approver settled an approved bid from their own wallet: verify the transaction landed, then record it. */
+export async function recordSettlement(wallet: string, bidId: string, sig: string) {
+  const r = await db().from("market_bids").select("*").eq("id", bidId).maybeSingle();
+  const bid = must(r, "getBid") as MarketBidRow | null;
+  if (!bid) throw new HttpError(404, "Bid not found");
+  const club = await getStore().getClub(bid.bidder_club_id);
+  if (!club || !isClubStaff(club, wallet)) throw new HttpError(403, "Only the bidding club's staff can settle this bid");
+  if (bid.status !== "approved") throw new HttpError(409, "Only approved bids are settled by hand");
+  if (!(await txSucceeded(sig))) throw new HttpError(400, "That transaction did not succeed on chain");
+  const u = await db().from("market_bids").update({ settle_tx: sig }).eq("id", bid.id).select("*").single();
+  return must(u, "recordSettlement") as MarketBidRow;
 }
 
 const AgentDecision = z.object({
@@ -195,7 +223,9 @@ export async function runAgentsFor(event: MarketEventRow): Promise<MarketBidRow[
     const slot = openSlots.find((s) => s.kind === d!.slot_kind) ?? openSlots[0];
     // the mandate is enforced here, not by the model
     const amount = Math.max(0, Math.min(Math.round(d.offer_usd * 1e6), slot.price_minor, left));
-    const status: MarketBidRow["status"] = amount <= Number(m.auto_limit_minor) ? "auto_committed" : "needs_approval";
+    // the agent's solo limit can never exceed what the program lets it pay alone (club.auto_pay_limit on chain)
+    const soloLimit = Math.min(Number(m.auto_limit_minor), Number(club.policy_json.autoPayLimitMinor ?? 0));
+    const status: MarketBidRow["status"] = amount > 0 && amount <= soloLimit ? "auto_committed" : "needs_approval";
     const ins = await db()
       .from("market_bids")
       .upsert(
@@ -206,8 +236,10 @@ export async function runAgentsFor(event: MarketEventRow): Promise<MarketBidRow[
       .single();
     const bid = must(ins, "insertBid") as MarketBidRow;
     const memo = await recordMemo({ bid: bid.id.slice(0, 8), event: event.id.slice(0, 8), club: club.pda ?? club.id.slice(0, 8), slot: slot.kind, usdc: amount / 1e6, status });
-    if (memo) await db().from("market_bids").update({ memo_tx: memo }).eq("id", bid.id);
-    out.push({ ...bid, memo_tx: memo });
+    let settle: string | null = null;
+    if (status === "auto_committed" && host?.pda && club.pda) settle = await settleByAgent(bid, club, host);
+    await db().from("market_bids").update({ memo_tx: memo, settle_tx: settle }).eq("id", bid.id);
+    out.push({ ...bid, memo_tx: memo, settle_tx: settle });
   }
   return out;
 }
